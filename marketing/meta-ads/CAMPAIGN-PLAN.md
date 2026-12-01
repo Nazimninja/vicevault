@@ -44,7 +44,9 @@ Example: if 4 in every 100 signups end up buying, a lead is worth ₹414 × 0.04
 
 **`VV | Leads | Cheat sheet`**
 - Objective **Leads** · Conversion location **Website** · Performance goal **Maximise number of conversions** · Event **Lead** (Vice Vault dataset)
-- Budget: ₹250/day (campaign budget) · Advantage+ audience · India · Advantage+ placements
+- Budget: ₹250/day (campaign budget) · Advantage+ audience · Advantage+ placements
+- Locations (live since 1 Dec 2026, ad set `VV | Global-EN | Advantage+ | Lead`): India, United States, Canada, Australia, New Zealand, UAE, Philippines, Malaysia. EU/UK left out (GDPR consent banner not built). Singapore left out: Meta requires a verified advertiser and payer before ads deliver there.
+- Foreign buyers can only pay once Razorpay International Payments is approved. Email signups work everywhere regardless.
 - Ads (2), each its own ad so you can see which wins:
   - `cheats-lead` → `/cheat-codes` · creatives `vv-cheats-4x5` + `vv-cheats-9x16`
   - `cash-lead` → `/gta-6-beginners-guide-tips` · creatives `vv-cash-4x5` + `vv-cash-9x16`
