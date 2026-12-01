@@ -33,7 +33,7 @@
 
   const API_BASE = window.location.hostname.includes('localhost') || window.location.hostname.includes('127.0.0.1')
     ? 'http://localhost:8787'
-    : 'https://vicevault.linkwa.in';
+    : 'https://vicevault.live';
 
   function setupCustomCursorHover(el) {
     const cur = document.getElementById('cur');

@@ -2,7 +2,7 @@
 **Document Version**: 2.0 (Post-Launch Live Operational Roadmap)  
 **Status**: ACTIVE — Phase 1 Under Execution  
 **Official Launch Timestamp**: 2026-11-19T06:00:00+05:30  
-**Domain**: `https://vicevault.linkwa.in`
+**Domain**: `https://vicevault.live`
 
 ---
 
@@ -96,4 +96,4 @@ Standardize global navigation across all 30+ pages:
 - **Zero Reflows**: All cursor and parallax interactions use `translate3d` and `scale`.
 - **Mobile First**: Lenis smooth scrolling disabled on coarse pointer devices; canvas particle quantity throttled on mobile viewports.
 - **Valid Semantic Schema**: JSON-LD `Article`, `FAQPage`, `HowTo`, and `BreadcrumbList` on every guide.
-- **Authoritative Domain**: All canonical and OpenGraph references use `https://vicevault.linkwa.in`.
+- **Authoritative Domain**: All canonical and OpenGraph references use `https://vicevault.live`.

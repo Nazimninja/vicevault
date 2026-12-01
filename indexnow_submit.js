@@ -8,7 +8,7 @@
 const fs = require('fs');
 const https = require('https');
 
-const HOST = 'vicevault.linkwa.in';
+const HOST = 'vicevault.live';
 const KEY = '8f7f1ad4b9714ebca808d4b3c95e1d90';
 const KEY_LOCATION = `https://${HOST}/${KEY}.txt`;
 

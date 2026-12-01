@@ -35,7 +35,7 @@
   Different ammo types are confirmed. Armor-piercing rounds will shoot through thin walls and car doors, while hollow-points do extra damage to unarmored targets but fail against cover.
 
   Mapped out the full attachment list and recoil impact figures here if anyone wants to check out the details:
-  https://vicevault.linkwa.in/blog1.html
+  https://vicevault.live/blog1.html
   ```
 
 ---
@@ -55,7 +55,7 @@
   - Waterways: The sea-to-land ratio is lower because shallow bays, swamp channels, and the Keys overseas bridges are fully navigable, turning watercraft into primary transit methods.
 
   We put together a full mapping analysis comparing the coordinate limits and enterable building ratios here:
-  https://vicevault.linkwa.in/blog2.html
+  https://vicevault.live/blog2.html
   ```
 
 ---
@@ -84,7 +84,7 @@
   - Flat-bottomed boat powered by aircraft prop, verified for swamplands transit.
 
   You can view the full list with screenshot verification, estimated performance stats, and car-meet classifications here:
-  https://vicevault.linkwa.in/blog3.html
+  https://vicevault.live/blog3.html
 
   Let me know if you guys spotted any other vehicles in the background that I should add to the list!
   ```
@@ -117,14 +117,14 @@ Send these short, punchy emails to tips lines and editors of major gaming public
   - The geographic distribution across three major hubs (Vice City, Port Gellhorn, and the Keys).
   - Calculated enterable building interior ratios (predicted at up to 30%).
 
-  You can find the full analysis and graphic maps here: https://vicevault.linkwa.in/blog2.html
+  You can find the full analysis and graphic maps here: https://vicevault.live/blog2.html
 
   Feel free to cover these findings or use the statistics/graphics for your articles. Please let me know if you need any high-resolution assets or have any questions.
 
   Best regards,
   [Your Name]
   Vice Vault Team
-  https://vicevault.linkwa.in
+  https://vicevault.live
   ```
 
 ---
@@ -137,7 +137,7 @@ Post this thread on your Twitter/X account (`@vicevaultgg`) and tag prominent ga
   How big is the map in GTA 6? 🗺️
   
   We analyzed the leaked developer coordinate limits and compared the upcoming state of Leonida directly against GTA 5's Los Santos. Here is what we found: 🧵 (1/4)
-  https://vicevault.linkwa.in/blog2.html
+  https://vicevault.live/blog2.html
 
 * **Tweet 2**:
   Leonida spans approx. 135 sq km of active land mass, compared to Los Santos's 49 sq km. That makes GTA 6 roughly 2.5 times larger. 

@@ -2,7 +2,7 @@
  * ═══════════════════════════════════════════════════════════
  * VICE VAULT — CLOUDFLARE WORKER
  * Newsletter signup + Waitlist handler
- * Deploy at: workers.dev / vicevault.linkwa.in/api/*
+ * Deploy at: workers.dev / vicevault.live/api/*
  *
  * KV Namespace binding: VICE_VAULT_KV
  * Environment variables needed:
@@ -22,7 +22,7 @@
 
 // ─── CORS HEADERS ──────────────────────────────────────────
 const CORS = {
-  'Access-Control-Allow-Origin': 'https://vicevault.linkwa.in',
+  'Access-Control-Allow-Origin': 'https://vicevault.live',
   'Access-Control-Allow-Methods': 'POST, GET, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type, Authorization',
   'Content-Type': 'application/json',
@@ -35,10 +35,12 @@ function getCorsHeaders(request) {
     'Access-Control-Allow-Headers': 'Content-Type, Authorization',
     'Content-Type': 'application/json',
   };
-  if (origin === 'https://vicevault.linkwa.in' || origin.startsWith('http://localhost:') || origin.startsWith('http://127.0.0.1:')) {
+  // vicevault.linkwa.in is the old address; it now 301s to vicevault.live, but keep it allowed
+  // so tabs left open on the old address can still reach the API.
+  if (origin === 'https://vicevault.live' || origin === 'https://www.vicevault.live' || origin === 'https://vicevault.linkwa.in' || origin.startsWith('http://localhost:') || origin.startsWith('http://127.0.0.1:')) {
     headers['Access-Control-Allow-Origin'] = origin;
   } else {
-    headers['Access-Control-Allow-Origin'] = 'https://vicevault.linkwa.in';
+    headers['Access-Control-Allow-Origin'] = 'https://vicevault.live';
   }
   return headers;
 }
@@ -93,8 +95,8 @@ async function sendMetaEvent(env, request, { eventName, email, value, tier, even
     if (typeof fbp === 'string' && /^fb\.\d\.\d+\.\d+$/.test(fbp)) user_data.fbp = fbp;
     if (typeof fbc === 'string' && fbc.startsWith('fb.') && fbc.length < 500) user_data.fbc = fbc;
 
-    const pageUrl = typeof sourceUrl === 'string' && sourceUrl.startsWith('https://vicevault.linkwa.in/')
-      ? sourceUrl.slice(0, 500) : 'https://vicevault.linkwa.in/preorder';
+    const pageUrl = typeof sourceUrl === 'string' && sourceUrl.startsWith('https://vicevault.live/')
+      ? sourceUrl.slice(0, 500) : 'https://vicevault.live/preorder';
 
     const custom_data = eventName === 'Purchase'
       ? { value, currency: 'INR', content_name: tier, content_ids: [tier], content_type: 'product' }
@@ -134,7 +136,7 @@ async function unsubscribeSig(email, env) {
 }
 
 async function unsubscribeUrl(email, env) {
-  return `https://vicevault.linkwa.in/api/unsubscribe?e=${encodeURIComponent(email)}&s=${await unsubscribeSig(email, env)}`;
+  return `https://vicevault.live/api/unsubscribe?e=${encodeURIComponent(email)}&s=${await unsubscribeSig(email, env)}`;
 }
 
 async function handleUnsubscribe(url, env) {
@@ -144,7 +146,7 @@ async function handleUnsubscribe(url, env) {
     `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} | Vice Vault</title></head>` +
     `<body style="margin:0;background:#07060d;color:#ede8df;font-family:Arial,sans-serif;display:grid;place-items:center;min-height:100vh;padding:24px">` +
     `<div style="max-width:440px;text-align:center"><h1 style="font-size:22px">${title}</h1><p style="color:#9a97ab;line-height:1.6">${msg}</p>` +
-    `<a href="https://vicevault.linkwa.in" style="color:#ff3d9a">Back to Vice Vault</a></div></body></html>`,
+    `<a href="https://vicevault.live" style="color:#ff3d9a">Back to Vice Vault</a></div></body></html>`,
     { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
   if (!isValidEmail(email) || !timingSafeEqual(sig, await unsubscribeSig(email, env))) {
     return page('Link not valid', 'This unsubscribe link is incomplete. Reply to any Vice Vault email with "unsubscribe" and we will remove you.');
@@ -730,7 +732,7 @@ function cheatSheetEmailHTML(unsubUrl) {
   </div>
   <table role="presentation" style="width:100%;border-collapse:collapse;background:#0f0d1c;border:1px solid #26233a;border-radius:10px">${rows}</table>
   <p style="font-size:13px;color:#9a97ab;line-height:1.6;margin:18px 0">The full list of all 61 cheats, with each one's unlock challenge, is on the site.</p>
-  <p style="text-align:center;margin:22px 0"><a href="https://vicevault.linkwa.in/cheat-codes?utm_source=email&utm_medium=nurture&utm_campaign=cheat-sheet" style="${EMAIL_BTN}">See all 61 cheats</a></p>
+  <p style="text-align:center;margin:22px 0"><a href="https://vicevault.live/cheat-codes?utm_source=email&utm_medium=nurture&utm_campaign=cheat-sheet" style="${EMAIL_BTN}">See all 61 cheats</a></p>
   <p style="font-size:13px;color:#9a97ab;line-height:1.6;margin:0">In two days we'll send you the beginner tips that stop you losing your cash early on.</p>`,
     unsubUrl, "You're getting this because you asked for the Vice Vault cheat sheet.");
 }
@@ -745,7 +747,7 @@ function nurtureTipsHTML(unsubUrl) {
     <p style="margin:0"><strong style="color:#ff3d9a">3.</strong> Guns you buy stay with you after death; pickups don't, unless you store them in your personal car's trunk.</p>
   </div>
   <p style="font-size:14px;color:#b9b6c8;line-height:1.6;margin:18px 0">The beginner's guide has five more tips, with the sources for every fact. The first three are free to read; members get all eight.</p>
-  <p style="text-align:center;margin:22px 0"><a href="https://vicevault.linkwa.in/gta-6-beginners-guide-tips?utm_source=email&utm_medium=nurture&utm_campaign=tips" style="${EMAIL_BTN}">Read the beginner's guide</a></p>
+  <p style="text-align:center;margin:22px 0"><a href="https://vicevault.live/gta-6-beginners-guide-tips?utm_source=email&utm_medium=nurture&utm_campaign=tips" style="${EMAIL_BTN}">Read the beginner's guide</a></p>
   <p style="font-size:13px;color:#9a97ab;line-height:1.6;margin:0">Members also get the early-money guide, the wanted &amp; heat guide and the verified locations board, all in one dashboard.</p>`,
     unsubUrl, "You're getting this because you asked for the Vice Vault cheat sheet.");
 }
@@ -762,8 +764,8 @@ function nurtureOfferHTML(unsubUrl) {
     ✓ Discord crew channel
   </div>
   <p style="font-size:14px;color:#b9b6c8;line-height:1.6;margin:16px 0">Every fact is checked against at least two released-game sources before we publish it. One payment for 30 days, and it never auto-renews.</p>
-  <p style="text-align:center;margin:22px 0"><a href="https://vicevault.linkwa.in/signup?utm_source=email&utm_medium=nurture&utm_campaign=vault-pass-offer" style="${EMAIL_BTN}">Get the Vault Pass — ₹499</a></p>
-  <p style="font-size:13px;color:#9a97ab;line-height:1.6;margin:0">Want to see everything first? <a href="https://vicevault.linkwa.in/preorder?utm_source=email&utm_medium=nurture&utm_campaign=vault-pass-offer" style="color:#ff3d9a">See what's inside</a>.</p>`,
+  <p style="text-align:center;margin:22px 0"><a href="https://vicevault.live/signup?utm_source=email&utm_medium=nurture&utm_campaign=vault-pass-offer" style="${EMAIL_BTN}">Get the Vault Pass — ₹499</a></p>
+  <p style="font-size:13px;color:#9a97ab;line-height:1.6;margin:0">Want to see everything first? <a href="https://vicevault.live/preorder?utm_source=email&utm_medium=nurture&utm_campaign=vault-pass-offer" style="color:#ff3d9a">See what's inside</a>.</p>`,
     unsubUrl, "You're getting this because you asked for the Vice Vault cheat sheet. This is the last offer email in the series.");
 }
 
@@ -798,7 +800,7 @@ function premiumEmailHTML(tier) {
       <div style="font-size:13px;font-weight:700;color:#ffffff;margin-bottom:3px">2. Connect your Discord 🎮</div>
       <p style="font-size:12px;color:#7a788a;line-height:1.6;margin:0">Link Discord in your account settings to instantly receive your premium crew roles and access locked crew-only channels.</p>
     </div>
-    <a href="https://vicevault.linkwa.in/dashboard.html" style="display:inline-block;background-color:#0070f3;color:#030308;font-size:13px;font-weight:800;letter-spacing:1.5px;text-transform:uppercase;padding:14px 35px;border-radius:2px;text-decoration:none;margin-bottom:30px">Go to Dashboard →</a>
+    <a href="https://vicevault.live/dashboard.html" style="display:inline-block;background-color:#0070f3;color:#030308;font-size:13px;font-weight:800;letter-spacing:1.5px;text-transform:uppercase;padding:14px 35px;border-radius:2px;text-decoration:none;margin-bottom:30px">Go to Dashboard →</a>
     <div style="font-size:11px;color:#7a788a;border-top:1px solid rgba(255,255,255,0.05);padding-top:20px;line-height:1.6;text-align:center">
       Got questions? Hit us up at support@vicevault.linkwa.in. Plans don't auto-renew: your access runs for the period you paid for, and we'll never charge you again unless you choose to renew.
     </div>

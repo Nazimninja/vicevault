@@ -8,11 +8,11 @@
 
 ## 1. Project Overview & Architecture
 
-- **Primary Product**: **Vice Vault** (`https://vicevault.linkwa.in`) — The premier underground intelligence hub, interactive guides portal, heist blueprint archive, cheat codes database, and community platform for **Grand Theft Auto VI (GTA 6)**.
+- **Primary Product**: **Vice Vault** (`https://vicevault.live`) — The premier underground intelligence hub, interactive guides portal, heist blueprint archive, cheat codes database, and community platform for **Grand Theft Auto VI (GTA 6)**.
 - **Parent Brand / Agency**: **Social Ninja's** (`https://socialninjas.in`) — Growth Systems, Automation, Content Studio.
 - **Owner / Founder**: Nazim (`nazim.socialninja@gmail.com`).
-- **Authoritative Domain**: `https://vicevault.linkwa.in` (hosted via Cloudflare Pages and Cloudflare Workers).
-  - *Note*: `vicevault.gg` was the historical planning domain; production is live on `vicevault.linkwa.in`.
+- **Authoritative Domain**: `https://vicevault.live` (hosted via Cloudflare Pages and Cloudflare Workers).
+  - *Note*: `vicevault.gg` was the historical planning domain; production is live on `vicevault.live`.
 - **Repository**: `https://github.com/Nazimninja/vicevault` (tracked on `main` branch).
 - **Target Launch Window**: Expected Grand Theft Auto VI release date (configured as `2026-11-19T06:00:00+05:30` / Fall 2026).
 - **Core Technology Stack**:
@@ -112,7 +112,7 @@ Why one plan: with only a handful of live guides there wasn't enough to split in
   - **Bing Webmaster Tools**: Meta tag and verification file `BingSiteAuth.xml`.
   - **Yandex**: Verification token file `yandex_4f71a467a9c8cec3.html`.
   - **IndexNow**: Automatic indexing key `8f7f1ad4b9714ebca808d4b3c95e1d90.txt`.
-  - **Sitemap**: Clean XML entities in `sitemap.xml` pointing to `https://vicevault.linkwa.in`.
+  - **Sitemap**: Clean XML entities in `sitemap.xml` pointing to `https://vicevault.live`.
 - **Structured Data**:
   - Validated JSON-LD schemas (`Product`, `NewsArticle`, `Organization`, `BreadcrumbList`) across `preorder.html`, `weekly.html`, and guide pages.
 - **Off-Page SEO**:
