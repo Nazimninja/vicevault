@@ -279,6 +279,9 @@
       <div class="tab" id="tab-waitlist" onclick="switchTab('waitlist')">
         Waitlist <span class="tab-badge" id="badge-waitlist">0</span>
       </div>
+      <div class="tab" id="tab-upi" onclick="switchTab('upi')">
+        UPI payments <span class="tab-badge" id="badge-upi">0</span>
+      </div>
     </div>
 
     <!-- CONTROLS -->
@@ -326,6 +329,26 @@
         <tbody id="waitlist-tbody">
           <tr>
             <td colspan="3" style="text-align:center;color:var(--muted)">Loading waitlist data...</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <!-- UPI PAYMENTS TO CONFIRM -->
+    <div class="table-card" id="section-upi" style="display:none">
+      <p style="color:var(--muted);font-size:.85rem;padding:1rem 1rem 0">Check each UTR against your bank or UPI app (₹499 received, matching transaction ID) before approving. Approving activates the buyer's Vault Pass and emails them.</p>
+      <table>
+        <thead>
+          <tr>
+            <th>Submitted</th>
+            <th>Email address</th>
+            <th>UTR</th>
+            <th>Status</th>
+            <th style="width:200px">Actions</th>
+          </tr>
+        </thead>
+        <tbody id="upi-tbody">
+          <tr>
+            <td colspan="5" style="text-align:center;color:var(--muted)">Loading UPI payments...</td>
           </tr>
         </tbody>
       </table>
@@ -490,6 +513,7 @@
       
       document.getElementById('section-members').style.display = tab === 'members' ? 'block' : 'none';
       document.getElementById('section-waitlist').style.display = tab === 'waitlist' ? 'block' : 'none';
+      document.getElementById('section-upi').style.display = tab === 'upi' ? 'block' : 'none';
       document.getElementById('exportBtn').style.display = tab === 'waitlist' ? 'inline-flex' : 'none';
 
       document.getElementById('searchInput').value = '';
@@ -501,6 +525,8 @@
       if (currentTab === 'members') {
         const filtered = members.filter(u => u.email.toLowerCase().includes(q));
         renderMembers(filtered);
+      } else if (currentTab === 'upi') {
+        renderUpiClaims();
       } else {
         const filtered = waitlist.filter(w => w.email.toLowerCase().includes(q));
         renderWaitlist(filtered);
@@ -619,11 +645,71 @@
       window.location.replace('index.html');
     }
 
+    // ─── UPI PAYMENTS ─────────────────────────────────────────
+    let upiClaims = [];
+    const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+    async function fetchUpiClaims() {
+      try {
+        const res = await fetch(`${API_BASE}/api/admin/upi-claims`, {
+          headers: { 'Authorization': `Bearer ${user.adminToken}` }
+        });
+        if (res.status === 401) return handleUnauthorized();
+        const data = await res.json();
+        if (data.success) {
+          upiClaims = data.claims || [];
+          document.getElementById('badge-upi').textContent = upiClaims.filter(c => c.status === 'pending').length;
+          renderUpiClaims();
+        }
+      } catch (err) {
+        document.getElementById('upi-tbody').innerHTML = `<tr><td colspan="5" style="text-align:center;color:var(--pink)">Failed to load UPI payments.</td></tr>`;
+      }
+    }
+
+    function renderUpiClaims() {
+      const tbody = document.getElementById('upi-tbody');
+      if (!upiClaims.length) {
+        tbody.innerHTML = `<tr><td colspan="5" style="text-align:center;color:var(--muted)">No UPI payments yet.</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = upiClaims.map(c => `
+        <tr>
+          <td style="color:var(--muted);font-size:.85rem">${esc(new Date(c.submittedAt).toLocaleString())}</td>
+          <td style="font-weight:500;color:var(--white)">${esc(c.email)}</td>
+          <td style="font-family:monospace">${esc(c.utr)}</td>
+          <td><span class="badge-status ${c.status === 'approved' ? 'active' : 'inactive'}"><span class="status-dot"></span>${esc(c.status)}</span></td>
+          <td>${c.status === 'pending' ? `
+            <div class="actions">
+              <button class="btn-action" onclick="decideUpi('${esc(c.utr)}', true)">Approve</button>
+              <button class="btn-action delete" onclick="decideUpi('${esc(c.utr)}', false)">Reject</button>
+            </div>` : ''}</td>
+        </tr>`).join('');
+    }
+
+    async function decideUpi(utr, approve) {
+      const c = upiClaims.find(x => x.utr === utr);
+      const msg = approve
+        ? `Approve UTR ${utr} for ${c ? c.email : ''}? Only approve after you've seen ₹499 with this UTR in your bank/UPI app.`
+        : `Reject UTR ${utr}? The buyer will not get access.`;
+      if (!confirm(msg)) return;
+      const res = await fetch(`${API_BASE}/api/admin/upi-decide`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${user.adminToken}` },
+        body: JSON.stringify({ utr, approve })
+      });
+      if (res.status === 401) return handleUnauthorized();
+      const data = await res.json();
+      if (!data.success) alert(data.error || 'Failed');
+      await fetchUpiClaims();
+      if (approve) { await fetchStats(); await fetchMembers(); }
+    }
+
     // Init load
     async function init() {
       await fetchStats();
       await fetchMembers();
       await fetchWaitlist();
+      await fetchUpiClaims();
     }
 
     init();

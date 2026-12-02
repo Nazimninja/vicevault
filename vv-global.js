@@ -1905,73 +1905,82 @@ html.lenis, html.lenis body, html.lenis-smooth, html.lenis-scrolling {
     console.warn("Global Auth Handled Error:", e.message);
   });
 
-  // ─── CHECKOUT (Cashfree hosted page: UPI, cards, net banking, wallets) ──
-  // The Worker creates a Cashfree order for the ₹499 Vault Pass and we open Cashfree's checkout.
-  // Cashfree calls our webhook when the payment succeeds; the buyer returns to /payment-return,
-  // which confirms the order and waits for the pass to activate.
-  function loadCashfreeSdk() {
-    if (window.Cashfree) return Promise.resolve();
-    return new Promise((resolve, reject) => {
-      const s = document.createElement('script');
-      s.src = 'https://sdk.cashfree.com/js/v3/cashfree.js';
-      s.onload = resolve;
-      s.onerror = () => reject(new Error('Could not load the payment page. Check your connection and try again.'));
-      document.head.appendChild(s);
-    });
+  // ─── CHECKOUT ──────────────────────────────────────────────
+  // Two ways to pay for the ₹499 Vault Pass:
+  //  • Card (worldwide): the Worker returns a Gumroad checkout link for this account; Gumroad pings
+  //    the Worker after the sale and the pass activates. The buyer comes back to /payment-return.
+  //  • UPI (India): the buyer pays our UPI ID and submits the 12-digit UTR; we confirm it by hand.
+  function checkoutExtras() {
+    const user = getCurrentUser();
+    return {
+      firstName: user?.firstName || '',
+      lastName:  user?.lastName  || '',
+      // For the server-side Meta Purchase event (ignored if Meta isn't configured)
+      fbp: readCookie('_fbp'),
+      fbc: getFbc(),
+      sourceUrl: window.location.href.split('#')[0]
+    };
+  }
+
+  function needSignIn(res) {
+    if (res.status !== 401) return false;
+    alert('Please sign in (or create your account) before checking out.');
+    clearSession();
+    window.location.href = 'signup.html?mode=login';
+    return true;
   }
 
   async function initCheckout(tier) {
-    tier = 'pro'; // one product: the ₹499 Vault Pass (the Worker charges this whatever is sent)
-    const user = getCurrentUser();
-
+    tier = 'pro'; // one product: the ₹499 Vault Pass
     const btn = document.getElementById('payBtn') || document.getElementById(`pay-btn-${tier}`);
     const btnText = btn ? btn.innerHTML : '';
     const reset = () => { if (btn) { btn.disabled = false; btn.innerHTML = btnText; } };
     if (btn) { btn.disabled = true; btn.textContent = 'Opening secure checkout…'; }
 
     try {
-      const sdkReady = loadCashfreeSdk();
-      const res = await fetch(`${API_BASE}/api/pay/cashfree/checkout`, {
-        method: 'POST',
-        headers: authHeaders(),
-        body: JSON.stringify({
-          firstName: user?.firstName || '',
-          lastName:  user?.lastName  || '',
-          // For the server-side Meta Purchase event (ignored if Meta isn't configured)
-          fbp: readCookie('_fbp'),
-          fbc: getFbc(),
-          sourceUrl: window.location.href.split('#')[0]
-        })
+      const res = await fetch(`${API_BASE}/api/pay/gumroad/checkout`, {
+        method: 'POST', headers: authHeaders(), body: JSON.stringify(checkoutExtras())
       });
-      if (res.status === 401) {
-        alert('Please sign in (or create your account) before checking out.');
-        clearSession();
-        window.location.href = 'signup.html?mode=login';
-        return;
-      }
+      if (needSignIn(res)) return;
       const data = await res.json();
-      if (!data.success || !data.paymentSessionId) {
+      if (!data.success || !data.checkoutUrl) {
         alert('Could not start checkout: ' + (data.error || 'Unknown error'));
         reset();
         return;
       }
-
       track('InitiateCheckout', { value: TIER_VALUE_INR[tier], currency: 'INR', content_name: tier, content_ids: [tier], content_type: 'product', num_items: 1 });
-      await sdkReady;
-      const cashfree = window.Cashfree({ mode: data.mode === 'production' ? 'production' : 'sandbox' });
       // Brief pause so the Pixel request leaves before the page changes
-      setTimeout(() => {
-        cashfree.checkout({ paymentSessionId: data.paymentSessionId, redirectTarget: '_self' });
-      }, window.fbq ? 400 : 0);
+      setTimeout(() => { window.location.href = data.checkoutUrl; }, window.fbq ? 400 : 0);
     } catch(e) {
       alert('Payment error: ' + e.message);
       reset();
     }
   }
 
+  // Returns { vpa, name, amount, note } for the signed-in buyer, or null (after alerting)
+  async function upiInfo() {
+    const res = await fetch(`${API_BASE}/api/pay/upi/info`, { method: 'POST', headers: authHeaders(), body: '{}' });
+    if (needSignIn(res)) return null;
+    const data = await res.json();
+    if (!data.success) { alert(data.error || 'UPI is not available right now.'); return null; }
+    track('InitiateCheckout', { value: TIER_VALUE_INR.pro, currency: 'INR', content_name: 'pro', content_ids: ['pro'], content_type: 'product', num_items: 1 });
+    return data;
+  }
+
+  // Sends the buyer's UTR for confirmation. Returns { success } or { error }.
+  async function upiSubmit(utr) {
+    const res = await fetch(`${API_BASE}/api/pay/upi/submit`, {
+      method: 'POST', headers: authHeaders(), body: JSON.stringify({ utr, ...checkoutExtras() })
+    });
+    if (needSignIn(res)) return { error: 'Please sign in again.' };
+    return res.json();
+  }
+
   // Expose to global scope
   window.VV = window.VV || {};
   window.VV.pay = initCheckout;
+  window.VV.upiInfo = upiInfo;
+  window.VV.upiSubmit = upiSubmit;
   window.VV.track = track;
 
 })();

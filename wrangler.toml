@@ -30,12 +30,16 @@ preview_id = "f2c6cbddba344806aed74123479fa214"
 #   (ads)      wrangler secret put META_CAPI_TOKEN   — Events Manager → your dataset → Settings →
 #                                                     Conversions API → Generate access token
 #   (testing)  wrangler secret put META_TEST_EVENT_CODE — from Events Manager → Test events; delete after testing
-#   (payments, Cashfree — set all three as secrets so a deploy never wipes them)
-#              CASHFREE_CLIENT_ID     — Cashfree dashboard → Developers → API keys (App ID)
-#              CASHFREE_CLIENT_SECRET — same page (Secret key); also used to verify webhooks
-#              CASHFREE_MODE          — "production" for real money; anything else uses the sandbox
-#              Webhook URL is sent with each order: https://vicevault.live/api/pay/cashfree/webhook
-#              Whitelist vicevault.live in Cashfree (Developers → Whitelisting) before going live.
+#   (payments — set all as secrets so a deploy never wipes them)
+#     Card (Gumroad):
+#              GUMROAD_PRODUCT_URL — e.g. https://socialninjas.gumroad.com/l/vaultpass
+#              GUMROAD_PRODUCT_ID  — product ID (Product → Settings); license keys must be ON
+#              Gumroad Settings → Advanced → Ping endpoint: https://vicevault.live/api/pay/gumroad/ping
+#              (optional) GUMROAD_PING_KEY — if set, the ping URL must end in ?k=<key>
+#              (optional) GUMROAD_ALLOW_TEST = "true" to accept Gumroad test purchases while testing
+#     UPI (manual confirm in admin.html → UPI payments):
+#              UPI_VPA             — your UPI ID, e.g. yourname@okaxis
+#              UPI_PAYEE_NAME      — name shown in the buyer's UPI app
 [vars]
 ENVIRONMENT = "production"
 # Meta Pixel / dataset ID (public, also set in vv-global.js META_PIXEL_ID). Empty = Meta tracking off.

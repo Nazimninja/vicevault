@@ -384,12 +384,14 @@ export default {
       response = await handleCreateOrder(request, env);
     } else if (url.pathname === '/api/pay/verify' && request.method === 'POST') {
       response = await handleVerifyPayment(request, env);
-    } else if (url.pathname === '/api/pay/cashfree/checkout' && request.method === 'POST') {
-      response = await handleCashfreeCheckout(request, env);
-    } else if (url.pathname === '/api/pay/cashfree/confirm' && request.method === 'POST') {
-      response = await handleCashfreeConfirm(request, env);
-    } else if (url.pathname === '/api/pay/cashfree/webhook' && request.method === 'POST') {
-      response = await handleCashfreeWebhook(request, env);
+    } else if (url.pathname === '/api/pay/gumroad/checkout' && request.method === 'POST') {
+      response = await handleGumroadCheckout(request, env);
+    } else if (url.pathname === '/api/pay/gumroad/ping' && request.method === 'POST') {
+      response = await handleGumroadPing(request, env);
+    } else if (url.pathname === '/api/pay/upi/info' && request.method === 'POST') {
+      response = await handleUpiInfo(request, env);
+    } else if (url.pathname === '/api/pay/upi/submit' && request.method === 'POST') {
+      response = await handleUpiSubmit(request, env);
     } else if (url.pathname.startsWith('/api/admin/')) {
       if (!getSessionSecret(env) || !env.ADMIN_EMAIL) {
         response = json({ error: 'Admin configuration missing' }, 500);
@@ -408,6 +410,10 @@ export default {
             response = await handleAdminUpdateUser(request, env);
           } else if (url.pathname === '/api/admin/delete-user' && request.method === 'POST') {
             response = await handleAdminDeleteUser(request, env);
+          } else if (url.pathname === '/api/admin/upi-claims' && request.method === 'GET') {
+            response = await handleAdminUpiClaims(env);
+          } else if (url.pathname === '/api/admin/upi-decide' && request.method === 'POST') {
+            response = await handleAdminUpiDecide(request, env);
           } else {
             response = json({ error: 'Not found' }, 404);
           }
@@ -1553,185 +1559,204 @@ async function activateVaultPass(env, request, {
   return user;
 }
 
-// ─── CASHFREE PAYMENTS (UPI, cards, net banking, wallets in India) ──
-// Needs: CASHFREE_CLIENT_ID (secret), CASHFREE_CLIENT_SECRET (secret).
-// CASHFREE_MODE = "production" for real payments; anything else uses the sandbox.
-// Webhook URL (set per order as notify_url): https://vicevault.live/api/pay/cashfree/webhook
+// ─── GUMROAD (cards worldwide; Gumroad is the seller of record) ──
+// Vars/secrets: GUMROAD_PRODUCT_URL (e.g. https://socialninjas.gumroad.com/l/vaultpass),
+// GUMROAD_PRODUCT_ID (Product → Settings → product ID, needed to verify license keys),
+// optional GUMROAD_PING_KEY (if set, the Ping URL must end in ?k=<key>).
+// Ping URL: https://vicevault.live/api/pay/gumroad/ping
+// The product must have "Generate a unique license key per sale" turned on: every ping is
+// checked against Gumroad's license API, so a forged ping cannot unlock anything.
 const SITE_ORIGIN = 'https://vicevault.live';
-const CASHFREE_API_VERSION = '2023-08-01';
-const CASHFREE_DUMMY_PHONE = '9999999999'; // Cashfree requires a phone; we don't collect one
 
-function cashfreeApiBase(env) {
-  return env.CASHFREE_MODE === 'production' ? 'https://api.cashfree.com/pg' : 'https://sandbox.cashfree.com/pg';
+function bytesToHex(bytes) {
+  return Array.from(bytes).map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
-function cashfreeHeaders(env) {
-  return {
-    'x-client-id': env.CASHFREE_CLIENT_ID,
-    'x-client-secret': env.CASHFREE_CLIENT_SECRET,
-    'x-api-version': CASHFREE_API_VERSION,
-    'Content-Type': 'application/json',
-    'Accept': 'application/json'
-  };
-}
-
-function bytesToBase64(bytes) {
-  let bin = '';
-  for (const b of bytes) bin += String.fromCharCode(b);
-  return btoa(bin);
-}
-
-async function handleCashfreeCheckout(request, env) {
+async function handleGumroadCheckout(request, env) {
   try {
     const sessionEmail = await getSessionEmail(request, env);
     if (!sessionEmail) {
       return json({ error: 'Please sign in before checking out.' }, 401);
     }
-    if (!env.CASHFREE_CLIENT_ID || !env.CASHFREE_CLIENT_SECRET) {
-      return json({ error: 'Payments are being set up. Please try again soon or email support@vicevault.linkwa.in.' }, 503);
-    }
-    // Sandbox payments are fake money: only the admin may use them, or anyone could unlock a free pass.
-    if (env.CASHFREE_MODE !== 'production' && !isAdminEmail(sessionEmail, env)) {
-      return json({ error: 'Payments open in a day or two. Meanwhile, grab the free GTA 6 cheat sheet on our Cheat Codes page.' }, 503);
+    if (!env.GUMROAD_PRODUCT_URL || !env.GUMROAD_PRODUCT_ID) {
+      return json({ error: 'Card payments are being set up. Please pay by UPI, or try again soon.' }, 503);
     }
     const body = await request.json().catch(() => ({}));
     const str = (v, max) => (typeof v === 'string' && v ? v.slice(0, max) : '');
 
-    const orderId = `vv_${Date.now()}_${crypto.getRandomValues(new Uint32Array(1))[0].toString(36)}`;
-    const customerId = 'u' + (await sha256Hex(sessionEmail)).slice(0, 30); // alphanumeric, stable per buyer
-    const firstName = str(body.firstName, 60);
-    const lastName = str(body.lastName, 60);
-    const name = [firstName, lastName].filter(Boolean).join(' ');
+    // A one-time reference links the Gumroad sale back to this signed-in account
+    const ref = bytesToHex(crypto.getRandomValues(new Uint8Array(12)));
+    await env.VICE_VAULT_KV.put(`gref:${ref}`, JSON.stringify({
+      email: sessionEmail, createdAt: new Date().toISOString(),
+      firstName: str(body.firstName, 60), lastName: str(body.lastName, 60),
+      fbp: str(body.fbp, 100), fbc: str(body.fbc, 500),
+      sourceUrl: typeof body.sourceUrl === 'string' && body.sourceUrl.startsWith(SITE_ORIGIN + '/') ? body.sourceUrl.slice(0, 500) : '',
+      clientIp: request.headers.get('CF-Connecting-IP') || null,
+      clientUa: (request.headers.get('User-Agent') || '').slice(0, 500) || null
+    }), { expirationTtl: 30 * 86400 });
 
-    // Saved server-side: the webhook activates the pass for THIS account, whatever the payment form says.
-    // Buyer IP/UA/fbp/fbc are kept for the server-side Meta Purchase event.
-    const record = {
-      email: sessionEmail, amountPaise: VAULT_PASS_PRICE_PAISE, createdAt: new Date().toISOString(),
-      firstName, lastName,
+    const url = new URL(env.GUMROAD_PRODUCT_URL);
+    url.searchParams.set('wanted', 'true');       // open straight to checkout
+    url.searchParams.set('email', sessionEmail);  // prefill the buyer's email
+    url.searchParams.set('vv_ref', ref);          // comes back in the sale ping as url_params
+    return json({ success: true, checkoutUrl: url.toString() });
+  } catch (e) {
+    return json({ error: e.message }, 500);
+  }
+}
+
+async function handleGumroadPing(request, env) {
+  try {
+    const url = new URL(request.url);
+    // Optional extra check; the license-key verification below is what makes a ping trustworthy
+    if (env.GUMROAD_PING_KEY && !timingSafeEqual(url.searchParams.get('k') || '', env.GUMROAD_PING_KEY)) {
+      return json({ error: 'Forbidden' }, 403);
+    }
+    if (!env.GUMROAD_PRODUCT_ID) return json({ error: 'Not configured' }, 503);
+    const form = await request.formData();
+    const saleId = String(form.get('sale_id') || '');
+    const licenseKey = String(form.get('license_key') || '');
+    const ref = String(form.get('url_params[vv_ref]') || '');
+    if (!saleId) return json({ received: true, ignored: 'no sale id' });
+    if (!licenseKey) {
+      console.error('Gumroad ping without license key: turn on license keys for the product', saleId);
+      return json({ received: true, ignored: 'no license key' });
+    }
+
+    // Ask Gumroad whether this is a real, unrefunded sale of our product
+    const res = await fetch('https://api.gumroad.com/v2/licenses/verify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ product_id: env.GUMROAD_PRODUCT_ID, license_key: licenseKey, increment_uses_count: 'false' })
+    });
+    const data = await res.json().catch(() => ({}));
+    const p = data.purchase || {};
+    if (!res.ok || !data.success || p.sale_id !== saleId) {
+      return json({ received: true, ignored: 'not verified' });
+    }
+    if (p.refunded || p.chargebacked || p.disputed) {
+      return json({ received: true, ignored: 'refunded' });
+    }
+    if (p.test && env.GUMROAD_ALLOW_TEST !== 'true') {
+      return json({ received: true, ignored: 'test purchase' });
+    }
+
+    const recStr = ref && /^[0-9a-f]{24}$/.test(ref) ? await env.VICE_VAULT_KV.get(`gref:${ref}`) : null;
+    const rec = recStr ? JSON.parse(recStr) : {};
+    const email = String(rec.email || p.email || '').toLowerCase().trim();
+    if (!isValidEmail(email)) return json({ received: true, ignored: 'no email' });
+
+    await activateVaultPass(env, request, {
+      email, paymentId: `gr_${saleId}`, orderId: ref || null, provider: 'gumroad',
+      firstName: rec.firstName, lastName: rec.lastName, fbp: rec.fbp, fbc: rec.fbc,
+      sourceUrl: rec.sourceUrl, clientIp: rec.clientIp ?? null, clientUa: rec.clientUa ?? null
+    });
+    return json({ received: true });
+  } catch (e) {
+    console.error('Gumroad ping error', e);
+    return json({ error: e.message }, 500); // non-2xx makes Gumroad retry
+  }
+}
+
+// ─── UPI (India; buyer pays our UPI ID, admin approves the UTR) ──
+// Vars: UPI_VPA (e.g. name@okaxis), UPI_PAYEE_NAME (shown in the buyer's UPI app).
+const UPI_AMOUNT_INR = VAULT_PASS_PRICE_PAISE / 100;
+
+async function notifyDiscord(env, title, fields) {
+  if (!env.DISCORD_WEBHOOK_URL) return;
+  try {
+    await fetch(env.DISCORD_WEBHOOK_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ embeds: [{ title, color: 16753920, fields, timestamp: new Date().toISOString() }] })
+    });
+  } catch (e) {}
+}
+
+async function handleUpiInfo(request, env) {
+  const sessionEmail = await getSessionEmail(request, env);
+  if (!sessionEmail) return json({ error: 'Please sign in before checking out.' }, 401);
+  if (!env.UPI_VPA) return json({ error: 'UPI payments are being set up. Please try again soon.' }, 503);
+  // Short note the buyer's UPI app shows, so the admin can match the payment
+  const note = 'VV ' + (await sha256Hex(sessionEmail)).slice(0, 6).toUpperCase();
+  return json({ success: true, vpa: env.UPI_VPA, name: env.UPI_PAYEE_NAME || "Social Ninja's", amount: UPI_AMOUNT_INR, note });
+}
+
+async function handleUpiSubmit(request, env) {
+  try {
+    const sessionEmail = await getSessionEmail(request, env);
+    if (!sessionEmail) return json({ error: 'Please sign in before checking out.' }, 401);
+    const body = await request.json().catch(() => ({}));
+    const utr = String(body.utr || '').replace(/\s+/g, '');
+    if (!/^\d{12}$/.test(utr)) {
+      return json({ error: 'The UPI transaction ID (UTR) is the 12-digit number in your UPI app\'s payment details.' }, 400);
+    }
+    if (await env.VICE_VAULT_KV.get(`upiclaim:${utr}`)) {
+      return json({ error: 'This transaction ID has already been submitted.' }, 409);
+    }
+    // Keep abuse down: at most 3 pending claims per account
+    const list = await env.VICE_VAULT_KV.list({ prefix: 'upiclaim:' });
+    let pendingForUser = 0;
+    for (const k of list.keys) {
+      const c = JSON.parse(await env.VICE_VAULT_KV.get(k.name) || '{}');
+      if (c.email === sessionEmail && c.status === 'pending') pendingForUser++;
+    }
+    if (pendingForUser >= 3) {
+      return json({ error: 'You already have payments waiting for confirmation. We\'ll email you shortly.' }, 429);
+    }
+    const str = (v, max) => (typeof v === 'string' && v ? v.slice(0, max) : '');
+    const claim = {
+      utr, email: sessionEmail, status: 'pending', submittedAt: new Date().toISOString(),
+      firstName: str(body.firstName, 60), lastName: str(body.lastName, 60),
       fbp: str(body.fbp, 100), fbc: str(body.fbc, 500),
       sourceUrl: typeof body.sourceUrl === 'string' && body.sourceUrl.startsWith(SITE_ORIGIN + '/') ? body.sourceUrl.slice(0, 500) : '',
       clientIp: request.headers.get('CF-Connecting-IP') || null,
       clientUa: (request.headers.get('User-Agent') || '').slice(0, 500) || null
     };
-
-    const customer = { customer_id: customerId, customer_email: sessionEmail, customer_phone: CASHFREE_DUMMY_PHONE };
-    if (name.length >= 3) customer.customer_name = name;
-
-    const res = await fetch(`${cashfreeApiBase(env)}/orders`, {
-      method: 'POST',
-      headers: cashfreeHeaders(env),
-      body: JSON.stringify({
-        order_id: orderId,
-        order_amount: VAULT_PASS_PRICE_PAISE / 100,
-        order_currency: 'INR',
-        customer_details: customer,
-        order_meta: {
-          return_url: `${SITE_ORIGIN}/payment-return?order_id=${orderId}`,
-          notify_url: `${SITE_ORIGIN}/api/pay/cashfree/webhook`
-        },
-        order_note: 'Vice Vault Pass - 30 days',
-        order_tags: { vv_email: sessionEmail.slice(0, 255) }
-      })
-    });
-    if (!res.ok) {
-      console.error('Cashfree order failed', res.status, await res.text());
-      return json({ error: 'Could not start checkout. Please try again in a minute.' }, 502);
-    }
-    const order = await res.json();
-    if (!order.payment_session_id) {
-      return json({ error: 'Could not start checkout. Please try again in a minute.' }, 502);
-    }
-    await env.VICE_VAULT_KV.put(`cforder:${orderId}`, JSON.stringify(record), { expirationTtl: 7 * 86400 });
-
-    return json({
-      success: true,
-      orderId,
-      paymentSessionId: order.payment_session_id,
-      mode: env.CASHFREE_MODE === 'production' ? 'production' : 'sandbox'
-    });
+    await env.VICE_VAULT_KV.put(`upiclaim:${utr}`, JSON.stringify(claim));
+    await notifyDiscord(env, '🟠 UPI payment to confirm', [
+      { name: 'Email', value: sessionEmail, inline: true },
+      { name: 'UTR', value: utr, inline: true },
+      { name: 'Amount', value: `₹${UPI_AMOUNT_INR}`, inline: true }
+    ]);
+    return json({ success: true });
   } catch (e) {
     return json({ error: e.message }, 500);
   }
 }
 
-// Cashfree signs webhooks with base64(HMAC-SHA256(timestamp + rawBody, client secret)).
-async function verifyCashfreeSignature(env, timestamp, rawBody, signature) {
-  if (!env.CASHFREE_CLIENT_SECRET || !timestamp || !signature) return false;
-  const key = await crypto.subtle.importKey(
-    'raw', new TextEncoder().encode(env.CASHFREE_CLIENT_SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']
-  );
-  const mac = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`${timestamp}${rawBody}`));
-  return timingSafeEqual(bytesToBase64(new Uint8Array(mac)), signature);
-}
-
-// Activates the pass for a paid Cashfree order. Safe to call more than once.
-async function fulfilCashfreeOrder(request, env, orderId) {
-  const recStr = await env.VICE_VAULT_KV.get(`cforder:${orderId}`);
-  if (!recStr) return { ok: false, reason: 'unknown order' };
-  const rec = JSON.parse(recStr);
-
-  // Ask Cashfree directly: only a PAID order for the full price unlocks the pass
-  const res = await fetch(`${cashfreeApiBase(env)}/orders/${encodeURIComponent(orderId)}`, { headers: cashfreeHeaders(env) });
-  if (!res.ok) return { ok: false, reason: `order lookup ${res.status}`, retry: true };
-  const order = await res.json();
-  if (order.order_status !== 'PAID') return { ok: false, reason: order.order_status };
-  if (Math.round(Number(order.order_amount) * 100) < rec.amountPaise) return { ok: false, reason: 'amount mismatch' };
-
-  const user = await activateVaultPass(env, request, {
-    email: rec.email, paymentId: orderId, orderId, provider: 'cashfree', amountPaise: rec.amountPaise,
-    firstName: rec.firstName, lastName: rec.lastName, fbp: rec.fbp, fbc: rec.fbc, sourceUrl: rec.sourceUrl,
-    clientIp: rec.clientIp, clientUa: rec.clientUa
-  });
-  return { ok: true, activated: !!user };
-}
-
-async function handleCashfreeWebhook(request, env) {
-  try {
-    const rawBody = await request.text();
-    const ok = await verifyCashfreeSignature(
-      env, request.headers.get('x-webhook-timestamp'), rawBody, request.headers.get('x-webhook-signature')
-    );
-    if (!ok) {
-      return json({ error: 'Invalid signature' }, 401);
-    }
-    const event = JSON.parse(rawBody);
-    const type = String(event.type || '');
-    if (type !== 'PAYMENT_SUCCESS' && type !== 'PAYMENT_SUCCESS_WEBHOOK') {
-      return json({ received: true }); // failed/dropped payments need no action
-    }
-    const orderId = event.data?.order?.order_id;
-    if (!orderId) return json({ received: true, ignored: 'no order id' });
-
-    const result = await fulfilCashfreeOrder(request, env, orderId);
-    if (!result.ok && result.retry) {
-      return json({ error: result.reason }, 503); // non-2xx makes Cashfree retry
-    }
-    return json({ received: true, ...result });
-  } catch (e) {
-    console.error('Cashfree webhook error', e);
-    return json({ error: e.message }, 500);
+async function handleAdminUpiClaims(env) {
+  const list = await env.VICE_VAULT_KV.list({ prefix: 'upiclaim:' });
+  const claims = [];
+  for (const k of list.keys) {
+    const c = JSON.parse(await env.VICE_VAULT_KV.get(k.name) || 'null');
+    if (c) claims.push({ utr: c.utr, email: c.email, status: c.status, submittedAt: c.submittedAt, decidedAt: c.decidedAt || null });
   }
+  claims.sort((a, b) => String(b.submittedAt).localeCompare(String(a.submittedAt)));
+  return json({ success: true, claims });
 }
 
-// Called by the payment-return page so access unlocks even if the webhook is slow.
-// Only the signed-in owner of the order can trigger it, and Cashfree's API decides if it was paid.
-async function handleCashfreeConfirm(request, env) {
+async function handleAdminUpiDecide(request, env) {
   try {
-    const sessionEmail = await getSessionEmail(request, env);
-    if (!sessionEmail) return json({ error: 'Not signed in', authRequired: true }, 401);
-    const { orderId } = await request.json().catch(() => ({}));
-    if (typeof orderId !== 'string' || !/^vv_[A-Za-z0-9_]{3,40}$/.test(orderId)) {
-      return json({ error: 'Invalid order' }, 400);
+    const { utr, approve } = await request.json();
+    if (!/^\d{12}$/.test(String(utr || ''))) return json({ error: 'Invalid UTR' }, 400);
+    const str = await env.VICE_VAULT_KV.get(`upiclaim:${utr}`);
+    if (!str) return json({ error: 'Claim not found' }, 404);
+    const claim = JSON.parse(str);
+    if (claim.status !== 'pending') return json({ error: `Already ${claim.status}` }, 409);
+
+    claim.status = approve ? 'approved' : 'rejected';
+    claim.decidedAt = new Date().toISOString();
+    await env.VICE_VAULT_KV.put(`upiclaim:${utr}`, JSON.stringify(claim));
+
+    if (approve) {
+      await activateVaultPass(env, request, {
+        email: claim.email, paymentId: `upi_${utr}`, orderId: utr, provider: 'upi',
+        firstName: claim.firstName, lastName: claim.lastName, fbp: claim.fbp, fbc: claim.fbc,
+        sourceUrl: claim.sourceUrl, clientIp: claim.clientIp ?? null, clientUa: claim.clientUa ?? null
+      });
     }
-    const recStr = await env.VICE_VAULT_KV.get(`cforder:${orderId}`);
-    if (!recStr || JSON.parse(recStr).email !== sessionEmail) {
-      return json({ error: 'Order not found' }, 404);
-    }
-    if (!env.CASHFREE_CLIENT_ID || !env.CASHFREE_CLIENT_SECRET) {
-      return json({ error: 'Payments not configured' }, 503);
-    }
-    const result = await fulfilCashfreeOrder(request, env, orderId);
-    return json({ success: true, paid: result.ok, status: result.reason || 'PAID' });
+    return json({ success: true, status: claim.status });
   } catch (e) {
     return json({ error: e.message }, 500);
   }

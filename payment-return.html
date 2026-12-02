@@ -84,21 +84,8 @@ a{color:var(--white)}
 
   var headers = { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token };
 
-  // Ask the Worker to check the order with Cashfree (activates the pass if paid), then read access
-  function confirmOrder() {
-    if (!orderId) return Promise.resolve();
-    return fetch('/api/pay/cashfree/confirm', { method: 'POST', headers: headers, body: JSON.stringify({ orderId: orderId }) })
-      .then(function (r) { return r.json(); })
-      .then(function (d) {
-        var st = d && d.status;
-        if (st === 'EXPIRED' || st === 'TERMINATED') {
-          show('Payment not completed',
-            'No money was taken. You can try again whenever you are ready.',
-            '<a class="btn" href="signup.html?step=3">Try again</a>', false);
-          throw 'stop';
-        }
-      });
-  }
+  // Gumroad notifies the Worker directly after the sale; this page only waits for access
+  function confirmOrder() { return Promise.resolve(); }
 
   function check() {
     tries++;

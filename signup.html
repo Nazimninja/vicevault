@@ -160,6 +160,20 @@ nav{position:fixed;top:0;left:0;right:0;z-index:500;display:flex;align-items:cen
 
 .secure-note{display:flex;align-items:center;gap:.5rem;font-size:.76rem;color:var(--muted);margin-bottom:1.2rem}
 .secure-note .lock{color:var(--teal)}
+.pm-choice{display:grid;grid-template-columns:1fr 1fr;gap:.6rem;margin-bottom:1.2rem}
+.pm-opt{background:rgba(255,255,255,.04);border:1px solid var(--border2);border-radius:4px;color:var(--white);padding:.75rem .6rem;font-family:'Barlow Condensed',sans-serif;font-size:.95rem;font-weight:700;letter-spacing:.06em;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:.15rem}
+.pm-opt small{font-family:'Barlow',sans-serif;font-weight:400;font-size:.72rem;color:var(--muted);letter-spacing:0}
+.pm-opt.active{border-color:var(--gold);background:rgba(0,112,243,.1)}
+.upi-grid{display:grid;grid-template-columns:auto 1fr;gap:1rem;align-items:start;margin:1rem 0}
+@media(max-width:480px){.upi-grid{grid-template-columns:1fr;justify-items:center}}
+.upi-qr{background:#fff;padding:8px;border-radius:4px;width:176px;height:176px}
+.upi-steps{font-size:.82rem;color:var(--muted);line-height:1.5}
+.upi-steps strong{color:var(--white)}
+.upi-steps code{color:var(--white);background:rgba(255,255,255,.07);padding:.05rem .35rem;border-radius:3px;word-break:break-all}
+.upi-steps a{color:var(--white)}
+.upi-copy{background:none;border:1px solid var(--border2);color:var(--white);border-radius:3px;font-size:.7rem;padding:.1rem .45rem;cursor:pointer}
+.upi-utr{width:100%;background:var(--card);border:1px solid var(--border2);border-radius:3px;color:var(--white);padding:.85rem 1rem;font-size:1rem;letter-spacing:.08em}
+.upi-done{background:rgba(0,212,170,.08);border:1px solid rgba(0,212,170,.3);border-radius:4px;padding:1rem;font-size:.88rem;line-height:1.5}
 
 .pay-btn{width:100%;background:var(--gold);color:var(--ink);font-family:'Barlow Condensed',sans-serif;font-size:.9rem;font-weight:800;letter-spacing:.12em;text-transform:uppercase;padding:1rem;border-radius:3px;border:none;cursor:pointer;transition:background .2s,transform .15s;display:flex;align-items:center;justify-content:center;gap:.6rem}
 .pay-btn:hover{background:var(--gold2);transform:translateY(-1px)}
@@ -335,7 +349,7 @@ nav{position:fixed;top:0;left:0;right:0;z-index:500;display:flex;align-items:cen
       <div class="trust-item">🔒 Secure checkout</div>
       <div class="trust-item">↩ No auto-renewal</div>
       <div class="trust-item">⚡ Instant access</div>
-      <div class="trust-item">📱 UPI, cards &amp; net banking</div>
+      <div class="trust-item">📱 UPI &amp; 🌍 cards worldwide</div>
     </div>
   </div>
 
@@ -411,21 +425,42 @@ nav{position:fixed;top:0;left:0;right:0;z-index:500;display:flex;align-items:cen
       <div class="os-row"><span class="os-label" style="font-weight:800">Total due today</span><span class="os-total-val" id="os-total">₹499</span></div>
     </div>
 
-    <!-- WHAT THE CHECKOUT SUPPORTS -->
-    <div style="display:flex;gap:.6rem;flex-wrap:wrap;margin-bottom:1.4rem">
-      <span style="background:rgba(255,255,255,.06);border:1px solid var(--border2);border-radius:3px;padding:.35rem .75rem;font-size:.75rem;color:var(--muted)">📱 UPI</span>
-      <span style="background:rgba(255,255,255,.06);border:1px solid var(--border2);border-radius:3px;padding:.35rem .75rem;font-size:.75rem;color:var(--muted)">💳 Debit &amp; credit cards</span>
-      <span style="background:rgba(255,255,255,.06);border:1px solid var(--border2);border-radius:3px;padding:.35rem .75rem;font-size:.75rem;color:var(--muted)">🏦 Net Banking</span>
-      <span style="background:rgba(255,255,255,.06);border:1px solid var(--border2);border-radius:3px;padding:.35rem .75rem;font-size:.75rem;color:var(--muted)">👛 Wallets</span>
+    <!-- HOW TO PAY -->
+    <div class="pm-choice" role="tablist" aria-label="Choose how to pay">
+      <button type="button" class="pm-opt active" id="pmOptUpi" role="tab" aria-selected="true" onclick="choosePay('upi')">📱 UPI <small>India · no fees</small></button>
+      <button type="button" class="pm-opt" id="pmOptCard" role="tab" aria-selected="false" onclick="choosePay('card')">💳 Card <small>Worldwide</small></button>
     </div>
 
-    <p style="font-size:.78rem;color:var(--muted);margin:0 0 1rem">🌍 Outside India? ₹499 is roughly US$6; your bank sets the exact rate. If your international card is declined, email <a href="mailto:support@vicevault.linkwa.in" style="color:inherit;text-decoration:underline">support@vicevault.linkwa.in</a> and we'll help you pay another way.</p>
+    <!-- UPI -->
+    <div id="payUpi">
+      <button class="pay-btn" id="upiStartBtn" onclick="startUpi()">
+        <span>Pay <span id="pay-amount-label">₹499</span> by UPI</span>
+      </button>
+      <div id="upiBox" style="display:none">
+        <div class="upi-grid">
+          <div id="upiQr" class="upi-qr" aria-label="UPI QR code"></div>
+          <div class="upi-steps">
+            <p><strong>1.</strong> Scan the QR in any UPI app (GPay, PhonePe, Paytm…) or <a id="upiAppLink" href="#">open your UPI app</a>.</p>
+            <p style="margin-top:.4rem">Or pay to UPI ID <code id="upiVpa">…</code> <button type="button" class="upi-copy" onclick="copyUpi()">Copy</button></p>
+            <p style="margin-top:.4rem">Amount: <strong>₹<span id="upiAmt">499</span></strong> · Note: <code id="upiNote">…</code></p>
+            <p style="margin-top:.8rem"><strong>2.</strong> After paying, enter the 12-digit <strong>UPI transaction ID (UTR)</strong> from the payment details in your app.</p>
+          </div>
+        </div>
+        <input type="text" inputmode="numeric" maxlength="14" id="upiUtr" class="upi-utr" placeholder="12-digit UTR, e.g. 412345678901" autocomplete="off">
+        <button class="pay-btn" id="upiSubmitBtn" onclick="submitUpi()" style="margin-top:.8rem">I've paid — confirm my pass</button>
+        <p style="font-size:.75rem;color:var(--muted);margin-top:.6rem">We check UPI payments by hand, usually within a few hours (9am–11pm IST). You'll get an email the moment your pass is active.</p>
+      </div>
+      <div id="upiDone" style="display:none" class="upi-done">✅ Thanks! We've received your transaction ID. We'll confirm your payment and email you as soon as your Vault Pass is active, usually within a few hours.</div>
+    </div>
 
-    <div class="secure-note"><span class="lock">🔒</span>Secure checkout by Cashfree Payments · 256-bit SSL encryption · PCI DSS compliant</div>
-
-    <button class="pay-btn" id="payBtn" onclick="launchRazorpay()">
-      <span id="payBtnText">Pay <span id="pay-amount-label">₹499</span> — Unlock the Vault</span>
-    </button>
+    <!-- CARD (GUMROAD) -->
+    <div id="payCard" style="display:none">
+      <p style="font-size:.78rem;color:var(--muted);margin:0 0 1rem">🌍 Debit and credit cards from any country, plus PayPal. ₹499 is roughly US$6; the checkout shows the exact amount in your currency. Your payment is processed by Gumroad, which may appear on your statement.</p>
+      <div class="secure-note"><span class="lock">🔒</span>Secure checkout by Gumroad · 256-bit SSL encryption</div>
+      <button class="pay-btn" id="payBtn" onclick="launchRazorpay()">
+        <span id="payBtnText">Pay ₹499 by card — Unlock the Vault</span>
+      </button>
+    </div>
 
     <p class="pay-terms">By completing this purchase you agree to our <a href="terms.html" target="_blank">Terms of Service</a>, <a href="privacy.html" target="_blank">Privacy Policy</a>, and <a href="disclaimer.html" target="_blank">Disclaimer &amp; DMCA Notice</a>. This is a one-time payment for 30 days of access. It does not auto-renew.</p>
     <div style="background:rgba(0,112,243,0.06);border:1px solid rgba(0,112,243,0.2);border-radius:4px;padding:.8rem 1rem;margin-top:1rem;text-align:left;font-size:.72rem;color:var(--muted);line-height:1.5">
@@ -624,6 +659,82 @@ function setPM(el,type){
   el.classList.add('active');
   ['card','upi','netbanking','wallet'].forEach(t=>document.getElementById('pm-'+t).style.display='none');
   document.getElementById('pm-'+type).style.display='block';
+}
+
+// ─── PAYMENT METHOD: UPI (manual confirm) or card (Gumroad) ───
+function choosePay(m){
+  const upi = m === 'upi';
+  document.getElementById('payUpi').style.display = upi ? 'block' : 'none';
+  document.getElementById('payCard').style.display = upi ? 'none' : 'block';
+  document.getElementById('pmOptUpi').classList.toggle('active', upi);
+  document.getElementById('pmOptCard').classList.toggle('active', !upi);
+  document.getElementById('pmOptUpi').setAttribute('aria-selected', upi);
+  document.getElementById('pmOptCard').setAttribute('aria-selected', !upi);
+}
+
+let upiData = null;
+function loadQrLib(){
+  if (window.QRCode) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = 'https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js';
+    s.onload = resolve; s.onerror = reject;
+    document.head.appendChild(s);
+  });
+}
+
+async function saveSignupBeforePay(){
+  try {
+    const email = document.getElementById('email') ? document.getElementById('email').value : '';
+    const fname = document.getElementById('fname') ? document.getElementById('fname').value : '';
+    const lname = document.getElementById('lname') ? document.getElementById('lname').value : '';
+    if (email && window.VV && VV.signup) await VV.signup(email, fname, lname, 'pro');
+  } catch (err) { console.warn('Pre-payment signup error (non-fatal):', err); }
+}
+
+async function startUpi(){
+  const btn = document.getElementById('upiStartBtn');
+  btn.disabled = true;
+  await saveSignupBeforePay();
+  if (!window.VV || !VV.upiInfo) { alert('Payment system loading... please try again in a moment.'); btn.disabled = false; return; }
+  upiData = await VV.upiInfo();
+  if (!upiData) { btn.disabled = false; return; }
+  const link = 'upi://pay?pa=' + encodeURIComponent(upiData.vpa) + '&pn=' + encodeURIComponent(upiData.name) +
+    '&am=' + upiData.amount + '&cu=INR&tn=' + encodeURIComponent(upiData.note);
+  document.getElementById('upiVpa').textContent = upiData.vpa;
+  document.getElementById('upiAmt').textContent = upiData.amount;
+  document.getElementById('upiNote').textContent = upiData.note;
+  document.getElementById('upiAppLink').href = link;
+  btn.style.display = 'none';
+  document.getElementById('upiBox').style.display = 'block';
+  try {
+    await loadQrLib();
+    const el = document.getElementById('upiQr'); el.innerHTML = '';
+    new QRCode(el, { text: link, width: 160, height: 160, correctLevel: QRCode.CorrectLevel.M });
+  } catch (e) {
+    document.getElementById('upiQr').textContent = 'QR unavailable — use the UPI ID instead.';
+  }
+}
+
+function copyUpi(){
+  if (!upiData) return;
+  navigator.clipboard && navigator.clipboard.writeText(upiData.vpa);
+}
+
+async function submitUpi(){
+  const input = document.getElementById('upiUtr');
+  const utr = input.value.replace(/\s+/g, '');
+  if (!/^\d{12}$/.test(utr)) { alert('Please enter the 12-digit UPI transaction ID (UTR) from your UPI app.'); input.focus(); return; }
+  const btn = document.getElementById('upiSubmitBtn');
+  btn.disabled = true; btn.textContent = 'Sending…';
+  const r = await VV.upiSubmit(utr).catch(e => ({ error: e.message }));
+  if (r && r.success) {
+    document.getElementById('upiBox').style.display = 'none';
+    document.getElementById('upiDone').style.display = 'block';
+  } else {
+    alert((r && r.error) || 'Could not send your transaction ID. Please try again.');
+    btn.disabled = false; btn.textContent = "I've paid — confirm my pass";
+  }
 }
 
 async function launchRazorpay(){
