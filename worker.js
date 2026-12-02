@@ -438,6 +438,7 @@ export default {
   async scheduled(event, env, ctx) {
     ctx.waitUntil(syncDiscordRoles(env));
     ctx.waitUntil(runNurture(env));
+    ctx.waitUntil(getFounderRoleId(env)); // makes sure the Founding Member role exists (no-op once created)
   }
 };
 
@@ -559,6 +560,41 @@ async function claimFounderSpot(email, env) {
 async function handleFounders(env) {
   const taken = await founderCount(env);
   return json({ limit: FOUNDER_LIMIT, taken: Math.min(taken, FOUNDER_LIMIT), left: Math.max(0, FOUNDER_LIMIT - taken) });
+}
+
+// The "Founding Member" Discord role: DISCORD_FOUNDER_ROLE_ID if set, otherwise the role the bot
+// created earlier (ID kept in KV), otherwise the bot creates it now. Needs the bot's Manage Roles permission.
+async function getFounderRoleId(env) {
+  if (env.DISCORD_FOUNDER_ROLE_ID) return env.DISCORD_FOUNDER_ROLE_ID;
+  const saved = await env.VICE_VAULT_KV.get('config:discord_founder_role_id');
+  if (saved) return saved;
+  if (!env.DISCORD_BOT_TOKEN || !env.DISCORD_GUILD_ID) return null;
+  try {
+    const headers = { 'Authorization': `Bot ${env.DISCORD_BOT_TOKEN}`, 'Content-Type': 'application/json' };
+    // Reuse a role with that name if someone already made one
+    const list = await fetch(`https://discord.com/api/v10/guilds/${env.DISCORD_GUILD_ID}/roles`, { headers });
+    if (list.ok) {
+      const existing = (await list.json()).find(r => r.name === 'Founding Member');
+      if (existing) {
+        await env.VICE_VAULT_KV.put('config:discord_founder_role_id', existing.id);
+        return existing.id;
+      }
+    }
+    const res = await fetch(`https://discord.com/api/v10/guilds/${env.DISCORD_GUILD_ID}/roles`, {
+      method: 'POST', headers,
+      body: JSON.stringify({ name: 'Founding Member', color: 0xF5A623, hoist: true, mentionable: false })
+    });
+    if (!res.ok) {
+      console.error('Founder role create failed', res.status, await res.text());
+      return null;
+    }
+    const role = await res.json();
+    await env.VICE_VAULT_KV.put('config:discord_founder_role_id', role.id);
+    return role.id;
+  } catch (e) {
+    console.error('Founder role error:', e.message);
+    return null;
+  }
 }
 
 async function addDiscordRole(discordUserId, roleId, env) {
@@ -1190,8 +1226,9 @@ async function handleDiscordAuth(request, env) {
         if (tier === 'elite' && env.DISCORD_ELITE_ROLE_ID) {
           rolesToAssign.push(env.DISCORD_ELITE_ROLE_ID);
         }
-        if (user.founder && env.DISCORD_FOUNDER_ROLE_ID) {
-          rolesToAssign.push(env.DISCORD_FOUNDER_ROLE_ID);
+        if (user.founder) {
+          const founderRoleId = await getFounderRoleId(env);
+          if (founderRoleId) rolesToAssign.push(founderRoleId);
         }
 
         // Try adding the member to the server with roles directly
@@ -1404,7 +1441,7 @@ async function activateVaultPass(env, request, {
     if (n) {
       user.founder = true;
       user.founderNumber = n;
-      if (user.discordUserId) await addDiscordRole(user.discordUserId, env.DISCORD_FOUNDER_ROLE_ID, env);
+      if (user.discordUserId) await addDiscordRole(user.discordUserId, await getFounderRoleId(env), env);
     }
   }
 
@@ -1781,9 +1818,10 @@ async function handleAdminRemoveFounder(request, env) {
       user.founder = false;
       user.founderNumber = null;
       await env.VICE_VAULT_KV.put(`user:${cleanEmail}`, JSON.stringify(user));
-      if (user.discordUserId && env.DISCORD_FOUNDER_ROLE_ID && env.DISCORD_BOT_TOKEN && env.DISCORD_GUILD_ID) {
+      const founderRoleId = user.discordUserId ? await getFounderRoleId(env) : null;
+      if (founderRoleId && env.DISCORD_BOT_TOKEN && env.DISCORD_GUILD_ID) {
         try {
-          await fetch(`https://discord.com/api/v10/guilds/${env.DISCORD_GUILD_ID}/members/${user.discordUserId}/roles/${env.DISCORD_FOUNDER_ROLE_ID}`, {
+          await fetch(`https://discord.com/api/v10/guilds/${env.DISCORD_GUILD_ID}/members/${user.discordUserId}/roles/${founderRoleId}`, {
             method: 'DELETE', headers: { 'Authorization': `Bot ${env.DISCORD_BOT_TOKEN}` }
           });
         } catch (e) {}
