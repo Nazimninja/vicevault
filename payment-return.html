@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Confirming your payment — Vice Vault</title>
+<meta name="robots" content="noindex,nofollow">
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Barlow:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#030308;--card:#131320;--white:#ede8df;--blue:#0070f3;--pink:#ff3d9a;--teal:#00d4aa;--muted:#7a788a;--border2:rgba(255,255,255,.14)}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--ink);color:var(--white);font-family:'Barlow',sans-serif;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px 16px}
+.box{max-width:440px;width:100%;background:var(--card);border:1px solid var(--border2);border-radius:8px;padding:2rem 1.5rem;text-align:center}
+h1{font-family:'Bebas Neue',sans-serif;font-size:2.2rem;letter-spacing:.04em;margin-bottom:.6rem}
+p{color:var(--muted);line-height:1.6;font-size:.95rem}
+.spin{width:44px;height:44px;border:3px solid var(--border2);border-top-color:var(--blue);border-radius:50%;margin:0 auto 1.2rem;animation:s 1s linear infinite}
+@keyframes s{to{transform:rotate(360deg)}}
+.btn{display:inline-block;margin-top:1.4rem;padding:.75rem 1.4rem;background:var(--blue);color:#fff;border-radius:4px;text-decoration:none;font-weight:500}
+.btn.alt{background:transparent;border:1px solid var(--border2);color:var(--white);margin-left:.4rem}
+a{color:var(--white)}
+</style>
+</head>
+<body>
+<div class="box" id="box">
+  <div class="spin" id="spin"></div>
+  <h1 id="title">Confirming your payment</h1>
+  <p id="msg">This usually takes a few seconds. Please keep this page open.</p>
+  <div id="actions"></div>
+</div>
+
+<script>
+(function () {
+  var params = new URLSearchParams(window.location.search);
+  var orderId = params.get('order_id') || '';
+  var paymentId = orderId || params.get('payment_id') || ''; // Meta event ID, same as the Worker's
+  var status = (params.get('status') || '').toLowerCase();
+  var token = '';
+  try { token = localStorage.getItem('vv_session') || ''; } catch (e) {}
+
+  function show(title, msg, actionsHtml, spinning) {
+    document.getElementById('title').textContent = title;
+    document.getElementById('msg').innerHTML = msg;
+    document.getElementById('actions').innerHTML = actionsHtml || '';
+    document.getElementById('spin').style.display = spinning ? 'block' : 'none';
+  }
+
+  var support = '<a href="mailto:support@vicevault.linkwa.in">support@vicevault.linkwa.in</a>';
+
+  if (status === 'failed' || status === 'cancelled') {
+    show('Payment not completed',
+      'No money was taken. You can try again whenever you are ready.',
+      '<a class="btn" href="signup.html?step=3">Try again</a>', false);
+    return;
+  }
+  if (!token) {
+    show('Sign in to see your pass',
+      'If your payment went through, your Vault Pass is on your account. Sign in with the same email to open it.',
+      '<a class="btn" href="signup.html?mode=login">Sign in</a>', false);
+    return;
+  }
+
+  var tries = 0, maxTries = 40; // about 2 minutes; UPI can take a little longer to confirm
+
+  function done(data) {
+    try {
+      var user = JSON.parse(localStorage.getItem('vv_user') || '{}');
+      user.subscribed = true;
+      user.tier = data.tier || 'pro';
+      if (data.subscriptionExpiresAt) user.subscriptionExpiresAt = data.subscriptionExpiresAt;
+      localStorage.setItem('vv_user', JSON.stringify(user));
+    } catch (e) {}
+
+    // Same event ID as the Worker's server-side Purchase, so Meta counts one sale
+    var key = 'vv_purchase_tracked_' + paymentId;
+    var tracked = false;
+    try { tracked = !!sessionStorage.getItem(key); } catch (e) {}
+    if (!tracked && paymentId && window.VV && window.VV.track) {
+      window.VV.track('Purchase', { value: 499, currency: 'INR', content_name: 'pro', content_ids: ['pro'], content_type: 'product', num_items: 1 }, paymentId);
+      try { sessionStorage.setItem(key, '1'); } catch (e) {}
+    }
+    show('You\'re in!', 'Your Vault Pass is active. Taking you to your dashboard…', '', true);
+    setTimeout(function () { window.location.replace('dashboard.html?payment=success&tier=pro'); }, window.fbq ? 800 : 200);
+  }
+
+  var headers = { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token };
+
+  // Ask the Worker to check the order with Cashfree (activates the pass if paid), then read access
+  function confirmOrder() {
+    if (!orderId) return Promise.resolve();
+    return fetch('/api/pay/cashfree/confirm', { method: 'POST', headers: headers, body: JSON.stringify({ orderId: orderId }) })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        var st = d && d.status;
+        if (st === 'EXPIRED' || st === 'TERMINATED') {
+          show('Payment not completed',
+            'No money was taken. You can try again whenever you are ready.',
+            '<a class="btn" href="signup.html?step=3">Try again</a>', false);
+          throw 'stop';
+        }
+      });
+  }
+
+  function check() {
+    tries++;
+    confirmOrder().catch(function (e) { if (e === 'stop') throw e; /* network hiccup: still check access */ }).then(function () {
+      return fetch('/api/auth/status', {
+      method: 'POST',
+      headers: headers,
+      body: '{}'
+      });
+    })
+    .then(function (r) { return r.json(); })
+    .then(function (data) {
+      if (data.authRequired) {
+        show('Sign in to see your pass',
+          'Your session ended. Sign in with the same email you paid with to open your Vault Pass.',
+          '<a class="btn" href="signup.html?mode=login">Sign in</a>', false);
+        return;
+      }
+      if (data.success && data.subscribed) { done(data); return; }
+      next();
+    })
+    .catch(function (e) { if (e !== 'stop') next(); });
+  }
+
+  function next() {
+    if (tries >= maxTries) {
+      show('Still confirming',
+        'Your bank hasn\'t confirmed the payment yet. This can take a few minutes, especially with UPI. We\'ll email you as soon as your Vault Pass is active.' +
+        (paymentId ? '<br><br>Payment reference: <code>' + paymentId.replace(/[^\w-]/g, '') + '</code>' : '') +
+        '<br>Questions? ' + support,
+        '<a class="btn" href="payment-return' + window.location.search + '">Check again</a>' +
+        '<a class="btn alt" href="index.html">Home</a>', false);
+      return;
+    }
+    setTimeout(check, 3000);
+  }
+
+  check();
+})();
+</script>
+<script src="vv-global.js"></script>
+</body>
+</html>

@@ -1429,7 +1429,7 @@ html.lenis, html.lenis body, html.lenis-smooth, html.lenis-scrolling {
     verifyOTP,
     loginWithGoogle,
     loginWithDiscord,
-    pay: initRazorpayPayment,
+    pay: initCheckout,
     subscribeLead
   };
 
@@ -1905,123 +1905,73 @@ html.lenis, html.lenis body, html.lenis-smooth, html.lenis-scrolling {
     console.warn("Global Auth Handled Error:", e.message);
   });
 
-  // ─── RAZORPAY CHECKOUT ─────────────────────────────────────
-  async function initRazorpayPayment(tier) {
+  // ─── CHECKOUT (Cashfree hosted page: UPI, cards, net banking, wallets) ──
+  // The Worker creates a Cashfree order for the ₹499 Vault Pass and we open Cashfree's checkout.
+  // Cashfree calls our webhook when the payment succeeds; the buyer returns to /payment-return,
+  // which confirms the order and waits for the pass to activate.
+  function loadCashfreeSdk() {
+    if (window.Cashfree) return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = 'https://sdk.cashfree.com/js/v3/cashfree.js';
+      s.onload = resolve;
+      s.onerror = () => reject(new Error('Could not load the payment page. Check your connection and try again.'));
+      document.head.appendChild(s);
+    });
+  }
+
+  async function initCheckout(tier) {
     tier = 'pro'; // one product: the ₹499 Vault Pass (the Worker charges this whatever is sent)
     const user = getCurrentUser();
-    let email = user?.email || '';
-    if (!email) {
-      const emailInput = document.getElementById('email');
-      if (emailInput) email = emailInput.value.trim();
-    }
 
-    // Ensure Razorpay script is loaded
-    if (!window.Razorpay) {
-      await new Promise((resolve, reject) => {
-        const s = document.createElement('script');
-        s.src = 'https://checkout.razorpay.com/v1/checkout.js';
-        s.onload = resolve;
-        s.onerror = reject;
-        document.head.appendChild(s);
-      });
-    }
-
-    // Show loading state on button
-    const btn = document.getElementById(`pay-btn-${tier}`);
-    if (btn) { btn.disabled = true; btn.textContent = 'Processing…'; }
+    const btn = document.getElementById('payBtn') || document.getElementById(`pay-btn-${tier}`);
+    const btnText = btn ? btn.innerHTML : '';
+    const reset = () => { if (btn) { btn.disabled = false; btn.innerHTML = btnText; } };
+    if (btn) { btn.disabled = true; btn.textContent = 'Opening secure checkout…'; }
 
     try {
-      // 1. Create order on backend
-      const orderRes = await fetch(`${API_BASE}/api/pay/create-order`, {
+      const sdkReady = loadCashfreeSdk();
+      const res = await fetch(`${API_BASE}/api/pay/cashfree/checkout`, {
         method: 'POST',
         headers: authHeaders(),
-        body: JSON.stringify({ tier })
+        body: JSON.stringify({
+          firstName: user?.firstName || '',
+          lastName:  user?.lastName  || '',
+          // For the server-side Meta Purchase event (ignored if Meta isn't configured)
+          fbp: readCookie('_fbp'),
+          fbc: getFbc(),
+          sourceUrl: window.location.href.split('#')[0]
+        })
       });
-      if (orderRes.status === 401) {
+      if (res.status === 401) {
         alert('Please sign in (or create your account) before checking out.');
         clearSession();
         window.location.href = 'signup.html?mode=login';
         return;
       }
-      const orderData = await orderRes.json();
-
-      if (!orderData.success) {
-        alert('Could not initiate payment: ' + (orderData.error || 'Unknown error'));
-        if (btn) { btn.disabled = false; btn.textContent = 'Subscribe Now'; }
+      const data = await res.json();
+      if (!data.success || !data.paymentSessionId) {
+        alert('Could not start checkout: ' + (data.error || 'Unknown error'));
+        reset();
         return;
       }
 
       track('InitiateCheckout', { value: TIER_VALUE_INR[tier], currency: 'INR', content_name: tier, content_ids: [tier], content_type: 'product', num_items: 1 });
-
-      // Price labels for display
-      const LABELS = { soldier: '₹299 · 30 days', pro: '₹499 · 30 days', elite: '₹999 · 30 days' };
-      const NAMES  = { soldier: 'Vault Pass', pro: 'Vault Pass', elite: 'Vault Pass' };
-
-      // 2. Open Razorpay checkout modal
-      const options = {
-        key: orderData.keyId,
-        amount: orderData.amount,
-        currency: orderData.currency,
-        name: 'Vice Vault',
-        description: `${NAMES[tier] || tier} — ${LABELS[tier] || ''}`,
-        order_id: orderData.orderId,
-        prefill: { email },
-        theme: { color: '#f5a623' },
-        modal: {
-          ondismiss: () => {
-            if (btn) { btn.disabled = false; btn.textContent = 'Subscribe Now'; }
-          }
-        },
-        handler: async function(response) {
-          // 3. Verify payment on backend
-          if (btn) btn.textContent = 'Verifying…';
-          try {
-            const verifyRes = await fetch(`${API_BASE}/api/pay/verify`, {
-              method: 'POST',
-              headers: authHeaders(),
-              body: JSON.stringify({
-                razorpay_order_id:   response.razorpay_order_id,
-                razorpay_payment_id: response.razorpay_payment_id,
-                razorpay_signature:  response.razorpay_signature,
-                firstName: user?.firstName || '',
-                lastName:  user?.lastName  || '',
-                // For the server-side Meta Purchase event (ignored if Meta isn't configured)
-                fbp: readCookie('_fbp'),
-                fbc: getFbc(),
-                sourceUrl: window.location.href.split('#')[0]
-              })
-            });
-            const verifyData = await verifyRes.json();
-
-            if (verifyData.success) {
-              // Save updated user + refreshed session to localStorage
-              storeSession(verifyData);
-              localStorage.setItem('vv_user', JSON.stringify(verifyData.user));
-              // Same event ID as the Worker's server-side event, so Meta counts one sale
-              track('Purchase', { value: TIER_VALUE_INR[tier], currency: 'INR', content_name: tier, content_ids: [tier], content_type: 'product', num_items: 1 }, response.razorpay_payment_id);
-              // Brief pause so the Pixel request leaves before the page changes
-              setTimeout(() => { window.location.href = '/dashboard.html?payment=success&tier=' + tier; }, window.fbq ? 600 : 0);
-            } else {
-              alert('Payment verification failed: ' + (verifyData.error || 'Please contact support.'));
-              if (btn) { btn.disabled = false; btn.textContent = 'Subscribe Now'; }
-            }
-          } catch(e) {
-            alert('Error verifying payment. Please contact support.');
-            if (btn) { btn.disabled = false; btn.textContent = 'Subscribe Now'; }
-          }
-        }
-      };
-
-      const rzp = new window.Razorpay(options);
-      rzp.open();
+      await sdkReady;
+      const cashfree = window.Cashfree({ mode: data.mode === 'production' ? 'production' : 'sandbox' });
+      // Brief pause so the Pixel request leaves before the page changes
+      setTimeout(() => {
+        cashfree.checkout({ paymentSessionId: data.paymentSessionId, redirectTarget: '_self' });
+      }, window.fbq ? 400 : 0);
     } catch(e) {
       alert('Payment error: ' + e.message);
-      if (btn) { btn.disabled = false; btn.textContent = 'Subscribe Now'; }
+      reset();
     }
   }
 
   // Expose to global scope
   window.VV = window.VV || {};
-  window.VV.pay = initRazorpayPayment;
+  window.VV.pay = initCheckout;
+  window.VV.track = track;
 
 })();

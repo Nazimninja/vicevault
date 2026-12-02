@@ -335,7 +335,7 @@ nav{position:fixed;top:0;left:0;right:0;z-index:500;display:flex;align-items:cen
       <div class="trust-item">🔒 Secure checkout</div>
       <div class="trust-item">↩ No auto-renewal</div>
       <div class="trust-item">⚡ Instant access</div>
-      <div class="trust-item">🇮🇳 Razorpay powered</div>
+      <div class="trust-item">📱 UPI, cards &amp; net banking</div>
     </div>
   </div>
 
@@ -411,18 +411,17 @@ nav{position:fixed;top:0;left:0;right:0;z-index:500;display:flex;align-items:cen
       <div class="os-row"><span class="os-label" style="font-weight:800">Total due today</span><span class="os-total-val" id="os-total">₹499</span></div>
     </div>
 
-    <!-- WHAT RAZORPAY SUPPORTS -->
+    <!-- WHAT THE CHECKOUT SUPPORTS -->
     <div style="display:flex;gap:.6rem;flex-wrap:wrap;margin-bottom:1.4rem">
-      <span style="background:rgba(255,255,255,.06);border:1px solid var(--border2);border-radius:3px;padding:.35rem .75rem;font-size:.75rem;color:var(--muted)">💳 Card</span>
       <span style="background:rgba(255,255,255,.06);border:1px solid var(--border2);border-radius:3px;padding:.35rem .75rem;font-size:.75rem;color:var(--muted)">📱 UPI</span>
+      <span style="background:rgba(255,255,255,.06);border:1px solid var(--border2);border-radius:3px;padding:.35rem .75rem;font-size:.75rem;color:var(--muted)">💳 Debit &amp; credit cards</span>
       <span style="background:rgba(255,255,255,.06);border:1px solid var(--border2);border-radius:3px;padding:.35rem .75rem;font-size:.75rem;color:var(--muted)">🏦 Net Banking</span>
       <span style="background:rgba(255,255,255,.06);border:1px solid var(--border2);border-radius:3px;padding:.35rem .75rem;font-size:.75rem;color:var(--muted)">👛 Wallets</span>
-      <span style="background:rgba(255,255,255,.06);border:1px solid var(--border2);border-radius:3px;padding:.35rem .75rem;font-size:.75rem;color:var(--muted)">GPay · PhonePe · Paytm</span>
     </div>
 
     <p style="font-size:.78rem;color:var(--muted);margin:0 0 1rem">🌍 Outside India? ₹499 is roughly US$6; your bank sets the exact rate. If your international card is declined, email <a href="mailto:support@vicevault.linkwa.in" style="color:inherit;text-decoration:underline">support@vicevault.linkwa.in</a> and we'll help you pay another way.</p>
 
-    <div class="secure-note"><span class="lock">🔒</span>Secured by Razorpay · 256-bit SSL encryption · PCI DSS compliant</div>
+    <div class="secure-note"><span class="lock">🔒</span>Secure checkout by Cashfree Payments · 256-bit SSL encryption · PCI DSS compliant</div>
 
     <button class="pay-btn" id="payBtn" onclick="launchRazorpay()">
       <span id="payBtnText">Pay <span id="pay-amount-label">₹499</span> — Unlock the Vault</span>
@@ -643,7 +642,7 @@ async function launchRazorpay(){
     console.warn('Pre-payment signup error (non-fatal):', err);
   }
 
-  // Launch real Razorpay checkout — VV.pay handles everything
+  // Send the buyer to the secure hosted checkout — VV.pay handles everything
   if (window.VV && window.VV.pay) {
     window.VV.pay(tierId);
   } else {

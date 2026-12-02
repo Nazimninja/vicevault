@@ -84,12 +84,13 @@ async function sendMetaLead(env, request, { email, eventId, fbp, fbc, sourceUrl,
   return sendMetaEvent(env, request, { eventName: 'Lead', email, eventId, fbp, fbc, sourceUrl, contentName: source });
 }
 
-async function sendMetaEvent(env, request, { eventName, email, value, tier, eventId, fbp, fbc, sourceUrl, contentName }) {
+async function sendMetaEvent(env, request, { eventName, email, value, tier, eventId, fbp, fbc, sourceUrl, contentName, clientIp, clientUa }) {
   if (!env.META_PIXEL_ID || !env.META_CAPI_TOKEN) return;
   try {
     const user_data = { em: [await sha256Hex(String(email).trim().toLowerCase())] };
-    const ip = request.headers.get('CF-Connecting-IP');
-    const ua = request.headers.get('User-Agent');
+    // Webhook calls pass the buyer's IP/UA saved at checkout; the request itself comes from the payment provider.
+    const ip = clientIp !== undefined ? clientIp : request.headers.get('CF-Connecting-IP');
+    const ua = clientUa !== undefined ? clientUa : request.headers.get('User-Agent');
     if (ip) user_data.client_ip_address = ip;
     if (ua) user_data.client_user_agent = ua;
     if (typeof fbp === 'string' && /^fb\.\d\.\d+\.\d+$/.test(fbp)) user_data.fbp = fbp;
@@ -383,6 +384,12 @@ export default {
       response = await handleCreateOrder(request, env);
     } else if (url.pathname === '/api/pay/verify' && request.method === 'POST') {
       response = await handleVerifyPayment(request, env);
+    } else if (url.pathname === '/api/pay/cashfree/checkout' && request.method === 'POST') {
+      response = await handleCashfreeCheckout(request, env);
+    } else if (url.pathname === '/api/pay/cashfree/confirm' && request.method === 'POST') {
+      response = await handleCashfreeConfirm(request, env);
+    } else if (url.pathname === '/api/pay/cashfree/webhook' && request.method === 'POST') {
+      response = await handleCashfreeWebhook(request, env);
     } else if (url.pathname.startsWith('/api/admin/')) {
       if (!getSessionSecret(env) || !env.ADMIN_EMAIL) {
         response = json({ error: 'Admin configuration missing' }, 500);
@@ -1445,85 +1452,282 @@ async function handleVerifyPayment(request, env) {
       return json({ error: 'This payment belongs to a different account.' }, 403);
     }
 
-    // Each payment can activate a subscription only once
-    if (await env.VICE_VAULT_KV.get(`payment:${razorpay_payment_id}`)) {
+    const user = await activateVaultPass(env, request, {
+      email: sessionEmail, paymentId: razorpay_payment_id, orderId: razorpay_order_id,
+      tier: order.tier, amountPaise: order.amount, provider: 'razorpay',
+      firstName, lastName, fbp, fbc, sourceUrl
+    });
+    if (!user) {
       return json({ error: 'This payment has already been used.' }, 409);
     }
-    await env.VICE_VAULT_KV.put(`payment:${razorpay_payment_id}`, JSON.stringify({
-      email: sessionEmail, orderId: razorpay_order_id, tier: order.tier, amount: order.amount, at: new Date().toISOString()
-    }));
     await env.VICE_VAULT_KV.delete(`order:${razorpay_order_id}`);
 
-    // Payment is valid — activate subscription with the tier that was actually paid for
-    const cleanEmail = sessionEmail;
-    const tierName = order.tier;
-    const accessDays = TIER_ACCESS_DAYS[tierName] || 30;
+    return await authSuccess(user, env);
+  } catch (e) {
+    return json({ error: e.message }, 500);
+  }
+}
 
-    const existingStr = await env.VICE_VAULT_KV.get(`user:${cleanEmail}`);
-    let user = existingStr ? JSON.parse(existingStr) : {};
+// ─── ACTIVATE A PAID PASS (shared by every payment provider) ──
+// Returns the updated user, or null if this payment ID was already used (so webhook retries are safe).
+async function activateVaultPass(env, request, {
+  email, paymentId, orderId, tier = VAULT_PASS_TIER, amountPaise = VAULT_PASS_PRICE_PAISE, provider,
+  firstName, lastName, fbp, fbc, sourceUrl, clientIp, clientUa
+}) {
+  const cleanEmail = String(email).toLowerCase().trim();
 
-    // Renewing early adds the new days on top of the time already paid for
-    const currentEnd = user.subscriptionExpiresAt ? new Date(user.subscriptionExpiresAt).getTime() : 0;
-    const periodStart = Math.max(Date.now(), isNaN(currentEnd) ? 0 : currentEnd);
+  // Each payment can activate a pass only once
+  if (await env.VICE_VAULT_KV.get(`payment:${paymentId}`)) return null;
+  await env.VICE_VAULT_KV.put(`payment:${paymentId}`, JSON.stringify({
+    email: cleanEmail, orderId: orderId || null, tier, amount: amountPaise, provider: provider || null,
+    at: new Date().toISOString()
+  }));
 
-    user = {
-      ...user,
-      email: cleanEmail,
-      firstName: firstName || user.firstName || cleanEmail.split('@')[0],
-      lastName: lastName || user.lastName || '',
-      tier: tierName,
-      subscribed: true,
-      subscriptionExpiresAt: new Date(periodStart + accessDays * 86400 * 1000).toISOString(),
-      cancelledAt: null,
-      lastPaymentId: razorpay_payment_id,
-      lastOrderId: razorpay_order_id,
-      joinedAt: user.joinedAt || new Date().toISOString()
+  const accessDays = TIER_ACCESS_DAYS[tier] || 30;
+  const existingStr = await env.VICE_VAULT_KV.get(`user:${cleanEmail}`);
+  let user = existingStr ? JSON.parse(existingStr) : {};
+
+  // Renewing early adds the new days on top of the time already paid for
+  const currentEnd = user.subscriptionExpiresAt ? new Date(user.subscriptionExpiresAt).getTime() : 0;
+  const periodStart = Math.max(Date.now(), isNaN(currentEnd) ? 0 : currentEnd);
+
+  user = {
+    ...user,
+    email: cleanEmail,
+    firstName: firstName || user.firstName || cleanEmail.split('@')[0],
+    lastName: lastName || user.lastName || '',
+    tier,
+    subscribed: true,
+    subscriptionExpiresAt: new Date(periodStart + accessDays * 86400 * 1000).toISOString(),
+    cancelledAt: null,
+    lastPaymentId: paymentId,
+    lastOrderId: orderId || null,
+    lastPaymentProvider: provider || null,
+    joinedAt: user.joinedAt || new Date().toISOString()
+  };
+
+  // Founding members: the first FOUNDER_LIMIT paying members keep the Founding Member role for life
+  if (!user.founder) {
+    const n = await claimFounderSpot(cleanEmail, env);
+    if (n) {
+      user.founder = true;
+      user.founderNumber = n;
+      if (user.discordUserId) await addDiscordRole(user.discordUserId, env.DISCORD_FOUNDER_ROLE_ID, env);
+    }
+  }
+
+  await env.VICE_VAULT_KV.put(`user:${cleanEmail}`, JSON.stringify(user));
+
+  // Report the sale to Meta (server side) for ad optimisation
+  await sendMetaPurchase(env, request, {
+    email: cleanEmail, value: amountPaise / 100, tier,
+    eventId: paymentId, fbp, fbc, sourceUrl, clientIp, clientUa
+  });
+
+  // Send purchase welcome email via Resend
+  await sendWelcomeEmail(cleanEmail, tier, env, 'premium');
+
+  // Send Discord Webhook alert
+  if (env.DISCORD_WEBHOOK_URL) {
+    try {
+      await fetch(env.DISCORD_WEBHOOK_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          embeds: [{
+            title: '💳 New Payment Received!',
+            color: 3329330, // Green
+            fields: [
+              { name: 'Email', value: cleanEmail, inline: true },
+              { name: 'Tier', value: String(tier).toUpperCase(), inline: true },
+              { name: 'Provider', value: provider || 'unknown', inline: true },
+              { name: 'Payment ID', value: paymentId, inline: false }
+            ],
+            timestamp: new Date().toISOString()
+          }]
+        })
+      });
+    } catch(err) {}
+  }
+
+  return user;
+}
+
+// ─── CASHFREE PAYMENTS (UPI, cards, net banking, wallets in India) ──
+// Needs: CASHFREE_CLIENT_ID (secret), CASHFREE_CLIENT_SECRET (secret).
+// CASHFREE_MODE = "production" for real payments; anything else uses the sandbox.
+// Webhook URL (set per order as notify_url): https://vicevault.live/api/pay/cashfree/webhook
+const SITE_ORIGIN = 'https://vicevault.live';
+const CASHFREE_API_VERSION = '2023-08-01';
+const CASHFREE_DUMMY_PHONE = '9999999999'; // Cashfree requires a phone; we don't collect one
+
+function cashfreeApiBase(env) {
+  return env.CASHFREE_MODE === 'production' ? 'https://api.cashfree.com/pg' : 'https://sandbox.cashfree.com/pg';
+}
+
+function cashfreeHeaders(env) {
+  return {
+    'x-client-id': env.CASHFREE_CLIENT_ID,
+    'x-client-secret': env.CASHFREE_CLIENT_SECRET,
+    'x-api-version': CASHFREE_API_VERSION,
+    'Content-Type': 'application/json',
+    'Accept': 'application/json'
+  };
+}
+
+function bytesToBase64(bytes) {
+  let bin = '';
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin);
+}
+
+async function handleCashfreeCheckout(request, env) {
+  try {
+    const sessionEmail = await getSessionEmail(request, env);
+    if (!sessionEmail) {
+      return json({ error: 'Please sign in before checking out.' }, 401);
+    }
+    if (!env.CASHFREE_CLIENT_ID || !env.CASHFREE_CLIENT_SECRET) {
+      return json({ error: 'Payments are being set up. Please try again soon or email support@vicevault.linkwa.in.' }, 503);
+    }
+    const body = await request.json().catch(() => ({}));
+    const str = (v, max) => (typeof v === 'string' && v ? v.slice(0, max) : '');
+
+    const orderId = `vv_${Date.now()}_${crypto.getRandomValues(new Uint32Array(1))[0].toString(36)}`;
+    const customerId = 'u' + (await sha256Hex(sessionEmail)).slice(0, 30); // alphanumeric, stable per buyer
+    const firstName = str(body.firstName, 60);
+    const lastName = str(body.lastName, 60);
+    const name = [firstName, lastName].filter(Boolean).join(' ');
+
+    // Saved server-side: the webhook activates the pass for THIS account, whatever the payment form says.
+    // Buyer IP/UA/fbp/fbc are kept for the server-side Meta Purchase event.
+    const record = {
+      email: sessionEmail, amountPaise: VAULT_PASS_PRICE_PAISE, createdAt: new Date().toISOString(),
+      firstName, lastName,
+      fbp: str(body.fbp, 100), fbc: str(body.fbc, 500),
+      sourceUrl: typeof body.sourceUrl === 'string' && body.sourceUrl.startsWith(SITE_ORIGIN + '/') ? body.sourceUrl.slice(0, 500) : '',
+      clientIp: request.headers.get('CF-Connecting-IP') || null,
+      clientUa: (request.headers.get('User-Agent') || '').slice(0, 500) || null
     };
 
-    // Founding members: the first FOUNDER_LIMIT paying members keep the Founding Member role for life
-    if (!user.founder) {
-      const n = await claimFounderSpot(cleanEmail, env);
-      if (n) {
-        user.founder = true;
-        user.founderNumber = n;
-        if (user.discordUserId) await addDiscordRole(user.discordUserId, env.DISCORD_FOUNDER_ROLE_ID, env);
-      }
-    }
+    const customer = { customer_id: customerId, customer_email: sessionEmail, customer_phone: CASHFREE_DUMMY_PHONE };
+    if (name.length >= 3) customer.customer_name = name;
 
-    await env.VICE_VAULT_KV.put(`user:${cleanEmail}`, JSON.stringify(user));
-
-    // Report the sale to Meta (server side) for ad optimisation
-    await sendMetaPurchase(env, request, {
-      email: cleanEmail, value: order.amount / 100, tier: tierName,
-      eventId: razorpay_payment_id, fbp, fbc, sourceUrl
+    const res = await fetch(`${cashfreeApiBase(env)}/orders`, {
+      method: 'POST',
+      headers: cashfreeHeaders(env),
+      body: JSON.stringify({
+        order_id: orderId,
+        order_amount: VAULT_PASS_PRICE_PAISE / 100,
+        order_currency: 'INR',
+        customer_details: customer,
+        order_meta: {
+          return_url: `${SITE_ORIGIN}/payment-return?order_id=${orderId}`,
+          notify_url: `${SITE_ORIGIN}/api/pay/cashfree/webhook`
+        },
+        order_note: 'Vice Vault Pass - 30 days',
+        order_tags: { vv_email: sessionEmail.slice(0, 255) }
+      })
     });
-
-    // Send purchase welcome email via Resend
-    await sendWelcomeEmail(cleanEmail, tierName, env, 'premium');
-
-    // Send Discord Webhook alert
-    if (env.DISCORD_WEBHOOK_URL) {
-      try {
-        await fetch(env.DISCORD_WEBHOOK_URL, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            embeds: [{
-              title: '💳 New Payment Received!',
-              color: 3329330, // Green
-              fields: [
-                { name: 'Email', value: cleanEmail, inline: true },
-                { name: 'Tier', value: tierName.toUpperCase(), inline: true },
-                { name: 'Payment ID', value: razorpay_payment_id, inline: false }
-              ],
-              timestamp: new Date().toISOString()
-            }]
-          })
-        });
-      } catch(err) {}
+    if (!res.ok) {
+      console.error('Cashfree order failed', res.status, await res.text());
+      return json({ error: 'Could not start checkout. Please try again in a minute.' }, 502);
     }
+    const order = await res.json();
+    if (!order.payment_session_id) {
+      return json({ error: 'Could not start checkout. Please try again in a minute.' }, 502);
+    }
+    await env.VICE_VAULT_KV.put(`cforder:${orderId}`, JSON.stringify(record), { expirationTtl: 7 * 86400 });
 
-    return await authSuccess(user, env);
+    return json({
+      success: true,
+      orderId,
+      paymentSessionId: order.payment_session_id,
+      mode: env.CASHFREE_MODE === 'production' ? 'production' : 'sandbox'
+    });
+  } catch (e) {
+    return json({ error: e.message }, 500);
+  }
+}
+
+// Cashfree signs webhooks with base64(HMAC-SHA256(timestamp + rawBody, client secret)).
+async function verifyCashfreeSignature(env, timestamp, rawBody, signature) {
+  if (!env.CASHFREE_CLIENT_SECRET || !timestamp || !signature) return false;
+  const key = await crypto.subtle.importKey(
+    'raw', new TextEncoder().encode(env.CASHFREE_CLIENT_SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']
+  );
+  const mac = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`${timestamp}${rawBody}`));
+  return timingSafeEqual(bytesToBase64(new Uint8Array(mac)), signature);
+}
+
+// Activates the pass for a paid Cashfree order. Safe to call more than once.
+async function fulfilCashfreeOrder(request, env, orderId) {
+  const recStr = await env.VICE_VAULT_KV.get(`cforder:${orderId}`);
+  if (!recStr) return { ok: false, reason: 'unknown order' };
+  const rec = JSON.parse(recStr);
+
+  // Ask Cashfree directly: only a PAID order for the full price unlocks the pass
+  const res = await fetch(`${cashfreeApiBase(env)}/orders/${encodeURIComponent(orderId)}`, { headers: cashfreeHeaders(env) });
+  if (!res.ok) return { ok: false, reason: `order lookup ${res.status}`, retry: true };
+  const order = await res.json();
+  if (order.order_status !== 'PAID') return { ok: false, reason: order.order_status };
+  if (Math.round(Number(order.order_amount) * 100) < rec.amountPaise) return { ok: false, reason: 'amount mismatch' };
+
+  const user = await activateVaultPass(env, request, {
+    email: rec.email, paymentId: orderId, orderId, provider: 'cashfree', amountPaise: rec.amountPaise,
+    firstName: rec.firstName, lastName: rec.lastName, fbp: rec.fbp, fbc: rec.fbc, sourceUrl: rec.sourceUrl,
+    clientIp: rec.clientIp, clientUa: rec.clientUa
+  });
+  return { ok: true, activated: !!user };
+}
+
+async function handleCashfreeWebhook(request, env) {
+  try {
+    const rawBody = await request.text();
+    const ok = await verifyCashfreeSignature(
+      env, request.headers.get('x-webhook-timestamp'), rawBody, request.headers.get('x-webhook-signature')
+    );
+    if (!ok) {
+      return json({ error: 'Invalid signature' }, 401);
+    }
+    const event = JSON.parse(rawBody);
+    const type = String(event.type || '');
+    if (type !== 'PAYMENT_SUCCESS' && type !== 'PAYMENT_SUCCESS_WEBHOOK') {
+      return json({ received: true }); // failed/dropped payments need no action
+    }
+    const orderId = event.data?.order?.order_id;
+    if (!orderId) return json({ received: true, ignored: 'no order id' });
+
+    const result = await fulfilCashfreeOrder(request, env, orderId);
+    if (!result.ok && result.retry) {
+      return json({ error: result.reason }, 503); // non-2xx makes Cashfree retry
+    }
+    return json({ received: true, ...result });
+  } catch (e) {
+    console.error('Cashfree webhook error', e);
+    return json({ error: e.message }, 500);
+  }
+}
+
+// Called by the payment-return page so access unlocks even if the webhook is slow.
+// Only the signed-in owner of the order can trigger it, and Cashfree's API decides if it was paid.
+async function handleCashfreeConfirm(request, env) {
+  try {
+    const sessionEmail = await getSessionEmail(request, env);
+    if (!sessionEmail) return json({ error: 'Not signed in', authRequired: true }, 401);
+    const { orderId } = await request.json().catch(() => ({}));
+    if (typeof orderId !== 'string' || !/^vv_[A-Za-z0-9_]{3,40}$/.test(orderId)) {
+      return json({ error: 'Invalid order' }, 400);
+    }
+    const recStr = await env.VICE_VAULT_KV.get(`cforder:${orderId}`);
+    if (!recStr || JSON.parse(recStr).email !== sessionEmail) {
+      return json({ error: 'Order not found' }, 404);
+    }
+    if (!env.CASHFREE_CLIENT_ID || !env.CASHFREE_CLIENT_SECRET) {
+      return json({ error: 'Payments not configured' }, 503);
+    }
+    const result = await fulfilCashfreeOrder(request, env, orderId);
+    return json({ success: true, paid: result.ok, status: result.reason || 'PAID' });
   } catch (e) {
     return json({ error: e.message }, 500);
   }
