@@ -67,7 +67,7 @@ function timingSafeEqual(a, b) {
 
 // ─── META CONVERSIONS API (server-side Purchase event) ─────
 // Sends the Purchase to Meta from the server so ad optimisation still works when the
-// browser Pixel is blocked. Uses the Razorpay payment ID as event_id, the same ID the
+// browser Pixel is blocked. Uses the payment ID as event_id, the same ID the
 // browser Pixel sends, so Meta counts the purchase once.
 // Needs: META_PIXEL_ID (var) + META_CAPI_TOKEN (secret). Optional: META_TEST_EVENT_CODE.
 async function sha256Hex(text) {
@@ -380,10 +380,6 @@ export default {
       response = await handleCancelSubscription(request, env);
     } else if (url.pathname === '/api/auth/status' && request.method === 'POST') {
       response = await handleUserStatus(request, env);
-    } else if (url.pathname === '/api/pay/create-order' && request.method === 'POST') {
-      response = await handleCreateOrder(request, env);
-    } else if (url.pathname === '/api/pay/verify' && request.method === 'POST') {
-      response = await handleVerifyPayment(request, env);
     } else if (url.pathname === '/api/pay/gumroad/checkout' && request.method === 'POST') {
       response = await handleGumroadCheckout(request, env);
     } else if (url.pathname === '/api/pay/gumroad/ping' && request.method === 'POST') {
@@ -1353,126 +1349,12 @@ async function syncDiscordRoles(env) {
   }
 }
 
-// ─── RAZORPAY: CREATE ORDER ────────────────────────────────
+// ─── VAULT PASS ────────────────────────────────────────────
 // One product: the Vault Pass, ₹499 for 30 days. It is stored as tier "pro" so existing
 // access checks and Discord roles keep working. Older soldier/elite members keep what they paid for.
 const VAULT_PASS_TIER = 'pro';
 const VAULT_PASS_PRICE_PAISE = 49900; // ₹499
 const TIER_ACCESS_DAYS = { soldier: 30, pro: 30, elite: 30 };
-
-async function handleCreateOrder(request, env) {
-  try {
-    const sessionEmail = await getSessionEmail(request, env);
-    if (!sessionEmail) {
-      return json({ error: 'Please sign in before checking out.' }, 401);
-    }
-    await request.json().catch(() => ({})); // any tier sent by an old page is ignored
-
-    const tier = VAULT_PASS_TIER;
-    const amount = VAULT_PASS_PRICE_PAISE;
-
-    if (!env.RAZORPAY_KEY_ID || !env.RAZORPAY_KEY_SECRET) {
-      return json({ error: 'Payment gateway not configured.' }, 500);
-    }
-
-    const credentials = btoa(`${env.RAZORPAY_KEY_ID}:${env.RAZORPAY_KEY_SECRET}`);
-
-    const rzpRes = await fetch('https://api.razorpay.com/v1/orders', {
-      method: 'POST',
-      headers: {
-        'Authorization': `Basic ${credentials}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        amount,
-        currency: 'INR',
-        receipt: `vv_${tier}_${Date.now()}`,
-        payment_capture: 1,
-        notes: { email: sessionEmail, tier }
-      })
-    });
-
-    if (!rzpRes.ok) {
-      const err = await rzpRes.text();
-      return json({ error: 'Failed to create Razorpay order: ' + err }, 500);
-    }
-
-    const order = await rzpRes.json();
-
-    // Bind the order to this account + tier server-side (24h to complete payment)
-    await env.VICE_VAULT_KV.put(`order:${order.id}`, JSON.stringify({
-      email: sessionEmail, tier, amount, createdAt: new Date().toISOString()
-    }), { expirationTtl: 86400 });
-    return json({
-      success: true,
-      orderId: order.id,
-      amount: order.amount,
-      currency: order.currency,
-      keyId: env.RAZORPAY_KEY_ID
-    });
-  } catch (e) {
-    return json({ error: e.message }, 500);
-  }
-}
-
-// ─── RAZORPAY: VERIFY PAYMENT ──────────────────────────────
-async function handleVerifyPayment(request, env) {
-  try {
-    const sessionEmail = await getSessionEmail(request, env);
-    if (!sessionEmail) {
-      return json({ error: 'Your session expired. Please sign in again — your payment is safe; contact support if access is not granted.' }, 401);
-    }
-    const { razorpay_order_id, razorpay_payment_id, razorpay_signature, firstName, lastName, fbp, fbc, sourceUrl } = await request.json();
-
-    if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
-      return json({ error: 'Missing payment verification fields' }, 400);
-    }
-    if (!env.RAZORPAY_KEY_SECRET) {
-      return json({ error: 'Payment gateway not configured.' }, 500);
-    }
-
-    // Verify HMAC SHA256 signature
-    const message = `${razorpay_order_id}|${razorpay_payment_id}`;
-    const encoder = new TextEncoder();
-    const keyData = encoder.encode(env.RAZORPAY_KEY_SECRET);
-    const msgData = encoder.encode(message);
-
-    const cryptoKey = await crypto.subtle.importKey(
-      'raw', keyData, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']
-    );
-    const signatureBuffer = await crypto.subtle.sign('HMAC', cryptoKey, msgData);
-    const expectedSignature = Array.from(new Uint8Array(signatureBuffer))
-      .map(b => b.toString(16).padStart(2, '0')).join('');
-
-    if (!timingSafeEqual(expectedSignature, String(razorpay_signature))) {
-      return json({ error: 'Payment verification failed — invalid signature.' }, 400);
-    }
-
-    // The order must be one WE created, for THIS signed-in account
-    const orderStr = await env.VICE_VAULT_KV.get(`order:${razorpay_order_id}`);
-    if (!orderStr) {
-      return json({ error: 'Unknown or expired order. Please contact support with your payment ID.' }, 400);
-    }
-    const order = JSON.parse(orderStr);
-    if (order.email !== sessionEmail) {
-      return json({ error: 'This payment belongs to a different account.' }, 403);
-    }
-
-    const user = await activateVaultPass(env, request, {
-      email: sessionEmail, paymentId: razorpay_payment_id, orderId: razorpay_order_id,
-      tier: order.tier, amountPaise: order.amount, provider: 'razorpay',
-      firstName, lastName, fbp, fbc, sourceUrl
-    });
-    if (!user) {
-      return json({ error: 'This payment has already been used.' }, 409);
-    }
-    await env.VICE_VAULT_KV.delete(`order:${razorpay_order_id}`);
-
-    return await authSuccess(user, env);
-  } catch (e) {
-    return json({ error: e.message }, 500);
-  }
-}
 
 // ─── ACTIVATE A PAID PASS (shared by every payment provider) ──
 // Returns the updated user, or null if this payment ID was already used (so webhook retries are safe).
