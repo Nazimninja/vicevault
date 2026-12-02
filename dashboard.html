@@ -69,6 +69,27 @@
       .catch(err => console.warn("Status check failed:", err));
     }
 
+    // Members-only content (guides + full cheat list) comes from the Worker, which checks the
+    // pass server-side. Loaded synchronously so the dashboard script below can render it.
+    window.__VV_VAULT = { articles: {}, cheats: [] };
+    if (!isLocalDev && user && user.email) {
+      try {
+        const xhr = new XMLHttpRequest();
+        xhr.open('GET', '/api/vault/content', false);
+        xhr.setRequestHeader('Authorization', `Bearer ${localStorage.getItem('vv_session') || ''}`);
+        xhr.send();
+        if (xhr.status === 200) {
+          window.__VV_VAULT = JSON.parse(xhr.responseText);
+        } else if (xhr.status === 401) {
+          localStorage.removeItem('vv_user');
+          localStorage.removeItem('vv_session');
+          window.location.replace('signup.html?mode=login');
+        } else if (xhr.status === 403) {
+          window.location.replace(`signup.html?step=3&email=${encodeURIComponent(user.email)}`);
+        }
+      } catch (e) { console.warn('Vault content failed to load:', e); }
+    }
+
     if (user && user.email) {
       document.addEventListener('DOMContentLoaded', () => {
         // Determine tier details
@@ -1347,180 +1368,8 @@ function sourcesBlock(list) {
       </ul>`;
 }
 
-const ARTICLES_DB = {
-  'GTA 6 beginner essentials — what to know in your first hours': {
-    lead: 'The systems that trip up new players in Leonida: saving, protecting your cash, Focus, training, weapons you keep, and how to stay off the police radar.',
-    cat: 'Starter Guide',
-    badge: 'Sourced · checked 20 Nov 2026',
-    difficulty: 'Beginner',
-    protagonist: 'Jason & Lucia',
-    loadout: 'None needed',
-    body: `
-      <h2>1. Save manually — missions can't be replayed</h2>
-      <p>Open the pause menu and use <strong>Game → Save Game</strong>. Story missions can't be replayed once completed, so keep a manual save at the start and end of each chapter in case you want to go back.</p>
-
-      <h2>2. Protect your cash</h2>
-      <p>Cash you're carrying is lost if you die or get busted. Until you can bank it, hide it in the stash under the floor of Jason's bedroom. A bank account opens with the <strong>Buck Me</strong> mission partway through Chapter 1 — after that, deposit regularly.</p>
-
-      <h2>3. Weapons you buy are yours; pickups aren't</h2>
-      <p>Guns bought from a store stay with you after death. Guns you pick up are lost — unless you store them in your personal car's trunk, which makes them yours. The game starts in <strong>Key Lento</strong>, and its Ammu-Nation (Chuck's Tackle &amp; Shot) is available right after the opening.</p>
-
-      <h2>4. Use Focus constantly</h2>
-      <ol class="av-steps">
-        <li><strong>Activate:</strong> click both sticks (L3 + R3).</li>
-        <li><strong>What it shows:</strong> cash, loot and things you can interact with.</li>
-        <li><strong>Train it:</strong> fishing and shooting hoops raise your Focus. Feeding Jason's pet snake, Dolores, gives a temporary boost.</li>
-      </ol>
-
-      <h2>5. Train at Jason's house</h2>
-      <p>Lifting weights raises maximum health; cardio raises stamina. A protein shake from the fridge helps after a workout. Sleeping in Jason's bed advances time.</p>
-
-      <h2>6. Stay off the police radar</h2>
-      <p>Police can recognise your outfit, face, car, partner and weapons — you'll see this as icons under the wanted stars. Holster your gun in public, keep a spare outfit in your trunk, and destroy CCTV footage in a store's back room after a robbery. Your <strong>Criminal Profile</strong> runs across five tiers from Professional to Irredeemable: killing pushes you down, while non-lethal play keeps you at Professional (where non-lethal takedowns also refill Focus). See our <em>Wanted level and heat</em> guide for the full system.</p>
-
-      <h2>7. Handy tools</h2>
-      <ul>
-        <li><strong>Wrecked your car?</strong> Call Joey to have it repaired and delivered.</li>
-        <li><strong>WAiNK app:</strong> shows a car's sell value and registration cost.</li>
-        <li><strong>Simplified Mini Games</strong> setting makes the gym, basketball and hotwiring easier if you'd rather skip the timing challenges.</li>
-      </ul>
-
-      <div class="av-tipbox">
-        <div class="av-tipbox-l">Don't miss this early</div>
-        <p>During Chapter 1's errand for Shirley's rum, follow the parrot's clue: there's cash hidden in a wall vent by a yellow generator behind the liquor store. The errand can be missed if you leave it too long.</p>
-      </div>
-      ${sourcesBlock([
-        { name: 'Red Bull Gaming — GTA 6 beginner\'s guide', url: 'https://www.redbull.com/int-en/gta-6-beginners-guide' },
-        { name: 'Output Lag — GTA 6 beginner tips', url: 'https://outputlag.com/guides/gta-6-beginner-tips/' },
-        { name: 'Nerds Chalk — first hours in the Keys', url: 'https://nerdschalk.com/gta-6-beginner-tips-first-hours-keys' },
-        { name: 'PowerPyx — full walkthrough (mission replay)', url: 'https://www.powerpyx.com/gta-6-full-walkthrough-all-missions/' },
-        { name: 'Beebom — missions list', url: 'https://beebom.com/gta-6-missions-list-walkthrough/' }
-      ])}
-    `
-  },
-
-  'Wanted level and heat in GTA 6 — how the police system works': {
-    lead: 'GTA 6 tracks what the police know about you, not just how many stars you have. Here is how stars, heat and recognition work — and how to shake them.',
-    cat: 'Wanted Level',
-    badge: 'Sourced · checked 20 Nov 2026',
-    difficulty: 'Beginner',
-    protagonist: 'Jason & Lucia',
-    loadout: 'Spare outfit in trunk',
-    body: `
-      <h2>Stars: up to six</h2>
-      <p>The wanted level goes up to <strong>six stars</strong>, and how high it climbs depends on how serious the crime is. Police respond when a crime is reported — witnesses calling it in are the main trigger.</p>
-
-      <h2>What the police know about you</h2>
-      <p>Icons under the stars show what police can identify you by. The ones every source agrees on:</p>
-      <ul>
-        <li><strong>Outfit</strong> — change clothes to clear it.</li>
-        <li><strong>Face / appearance</strong> — masks and face coverings reduce recognition.</li>
-        <li><strong>Vehicle</strong> — switch cars to clear it.</li>
-        <li><strong>Partner</strong> — Jason and Lucia together are recognisable; splitting up clears it.</li>
-      </ul>
-      <p>Security cameras can identify you too. After a store robbery, destroy the footage in the back room.</p>
-
-      <h2>Heat: the search area you leave behind</h2>
-      <p>When you break away, police keep searching the area around your last known location, marked on the map. Leaving that zone ends the immediate pursuit — but if you're spotted there again before the heat dies down, your wanted level comes back. Stay away until it clears.</p>
-
-      <h2>How to lose the cops</h2>
-      <ol class="av-steps">
-        <li><strong>Break line of sight</strong> — alleys, climbing and vaulting on foot work well.</li>
-        <li><strong>Leave the heat zone</strong> shown on the map.</li>
-        <li><strong>Clear what they know</strong> — change outfit (keep a spare in your trunk), swap cars, split the duo.</li>
-        <li><strong>Lie low</strong> before returning to the area.</li>
-      </ol>
-
-      <div class="av-tipbox">
-        <div class="av-tipbox-l">Know the cost</div>
-        <p>Killing police escalates the response and drags your Criminal Profile toward its violent end. If you're busted or killed, you lose the cash you're carrying — bank it first.</p>
-      </div>
-
-      <p style="font-size:.85rem;color:var(--muted)"><strong>Still being confirmed:</strong> exact icon names and colours differ between early guides, and claims such as "six stars can't be lost by normal means" come from a single source so far. We'll update this guide as more players confirm them.</p>
-      ${sourcesBlock([
-        { name: 'GTABase — wanted level & heat guide', url: 'https://www.gtabase.com/articles/gta-6/gta-6-wanted-level-explained-police-system-guide' },
-        { name: 'Beebom — heat system', url: 'https://beebom.com/gta-6-heat-system-lose-wanted-level-stars/' },
-        { name: 'Red Bull Gaming — beginner\'s guide (police recognition)', url: 'https://www.redbull.com/int-en/gta-6-beginners-guide' },
-        { name: 'Output Lag — beginner tips (wanted icons, CCTV)', url: 'https://outputlag.com/guides/gta-6-beginner-tips/' }
-      ])}
-    `
-  },
-
-  'Early money in GTA 6 — methods that work in Chapters 1 and 2': {
-    lead: 'The early-game money methods that multiple guides agree on, who buys what, and how to avoid losing your cash. No inflated per-hour numbers — payouts vary and are still being mapped.',
-    cat: 'Money Meta',
-    badge: 'Sourced · checked 20 Nov 2026',
-    difficulty: 'Beginner',
-    protagonist: 'Jason & Lucia',
-    loadout: 'A gun you own',
-    body: `
-      <h2>First: don't lose what you earn</h2>
-      <p>Cash on hand is lost when you die or get busted. Use the stash under Jason's bedroom floor, then the <strong>BuckMe</strong> bank account once the Buck Me mission opens it in Chapter 1.</p>
-
-      <h2>1. Hit Illegal Operations (Chapter 1+)</h2>
-      <p>Gang hideouts — including the Kingfisher operations out in the swamps — hold narcotics, cash and other loot. In Chapter 1, Brian and Donnie are your outlets for the drugs you take. Expect armed guards, and remember that dying there costs you your pocket cash.</p>
-
-      <h2>2. Kenton's treasure dives (Key Lento)</h2>
-      <p>Work for Kenton in Key Lento (the "Island Dreams" mission) and he'll buy valuables you recover from wrecks. It's low risk and a steady early earner.</p>
-
-      <h2>3. Sell stolen cars to Moses (Chapter 2)</h2>
-      <p>From Chapter 2, Moses in Port Gellhorn buys stolen cars. Use the WAiNK app to check a car's value before you take it in.</p>
-
-      <h2>4. Easy early cash: Shirley's rum</h2>
-      <p>During this Chapter 1 errand, follow the parrot's clue to a wall vent by a yellow generator behind the liquor store. It's missable, so do it when it appears.</p>
-
-      <div class="av-tipbox">
-        <div class="av-tipbox-l">Still being confirmed</div>
-        <p>Early guides disagree on several details: exact payouts, whether store robberies open in Chapter 1 or 2, whether you can sell cars before meeting Moses, and how much Chapter 1 cash carries into Chapter 2. One guide reports that only savings carry over — so banking early is the safe play either way. We'll add numbers once they're consistent across sources.</p>
-      </div>
-      ${sourcesBlock([
-        { name: 'Vice — how to make money fast in GTA 6', url: 'https://www.vice.com/en/article/gta-6-how-to-make-money-fast/' },
-        { name: 'Output Lag — GTA 6 money guide', url: 'https://outputlag.com/guides/gta-6-make-money-fast/' },
-        { name: 'Red Bull Gaming — beginner\'s guide (cash loss, stash)', url: 'https://www.redbull.com/int-en/gta-6-beginners-guide' },
-        { name: 'Nerds Chalk — first hours in the Keys (Shirley\'s rum)', url: 'https://nerdschalk.com/gta-6-beginner-tips-first-hours-keys' }
-      ])}
-    `
-  },
-
-  'GTA 6 story structure — chapters, mission count and missables': {
-    lead: 'How long the story is, how it is split, the Chapter 1 mission order, and what you can miss. Mission names only — no plot spoilers.',
-    cat: 'Story Mode',
-    badge: 'Sourced · checked 20 Nov 2026',
-    difficulty: 'Info',
-    protagonist: 'Jason & Lucia',
-    loadout: 'None needed',
-    body: `
-      <h2>The shape of the story</h2>
-      <p>After a Prologue, the story runs across <strong>five chapters</strong> with <strong>118 main missions</strong> in mission lists published so far:</p>
-      <ul>
-        <li>Chapter 1 — 25 missions</li>
-        <li>Chapter 2 — 18 missions</li>
-        <li>Chapter 3 — 31 missions</li>
-        <li>Chapter 4 — 34 missions</li>
-        <li>Chapter 5 — 10 missions</li>
-      </ul>
-      <p>Optional missions and side activities come on top of these.</p>
-
-      <h2>Chapter 1 main missions, in order</h2>
-      <ol class="av-steps">
-        <li>Gone Fishing</li><li>Gear Up</li><li>Lab Fees</li><li>Just a Scratch</li><li>Unwanted Attention</li>
-        <li>Pipework</li><li>Hey Arnold!</li><li>Island Dreams</li><li>Feng Shui</li><li>Coming Home</li>
-        <li>Clean Up After Donnie</li><li>Buck Me</li><li>Down to Earth</li><li>Deposit Cash Into BuckMe</li><li>Save for the Future</li>
-        <li>Day Release</li><li>Clear Skies</li><li>Building a Life</li><li>Swamped</li><li>Don Gone</li>
-        <li>Donnie's Lost Drugs</li><li>Recalibration</li><li>Tourist Trap</li><li>Home Sweet Home</li><li>Discharge Time</li>
-      </ol>
-
-      <h2>Replays and missables</h2>
-      <p>Completed story missions <strong>can't be replayed</strong>, so make a manual save at the start and end of each chapter. Some optional missions are time-limited and disappear if you don't take them when they appear (for example Shirley's rum in Chapter 1) — one walkthrough reports these don't affect trophies or 100% completion.</p>
-
-      <p style="font-size:.85rem;color:var(--muted)"><strong>Note:</strong> chapter names and exact optional-mission lists differ slightly between early sources, so we've left them out until they settle.</p>
-      ${sourcesBlock([
-        { name: 'PowerPyx — full walkthrough, all missions', url: 'https://www.powerpyx.com/gta-6-full-walkthrough-all-missions/' },
-        { name: 'Beebom — GTA 6 missions list', url: 'https://beebom.com/gta-6-missions-list-walkthrough/' }
-      ])}
-    `
-  }
-};
+// Guide bodies are served by the Worker (/api/vault/content) to members with an active pass.
+const ARTICLES_DB = (window.__VV_VAULT && window.__VV_VAULT.articles) || {};
 
 // Titles we have not published yet get an honest placeholder instead of generated filler.
 function getGuideArticle(title, cat) {
@@ -1551,78 +1400,8 @@ function getGuideArticle(title, cat) {
 // Checked 20 Nov 2026 against Red Bull Gaming, gtaside.com and thetechhacker.com (all 18 matched).
 // code: null = input not publicly discovered yet. unlock: null = challenge not documented yet.
 const CHEATS_LAST_CHECKED = '20 Nov 2026';
-const CHEATS_DATA = [
-  // PLAYER (10)
-  { name: '$250,000', cat: 'player', desc: 'Adds $250,000 cash. The only money cheat in the game.', code: 'U R D L U L D R', unlock: 'Finish the story' },
-  { name: 'Raise Heat Level', cat: 'player', desc: 'Raises your heat level.', code: 'L D R D U D U', unlock: 'Lose a 3-star Wanted Level 25 times' },
-  { name: 'Raise Wanted Level', cat: 'player', desc: 'Adds to your Wanted Level.', code: 'L D R D U R U', unlock: 'Lose a 3-star Wanted Level 50 times' },
-  { name: 'Unlimited Focus', cat: 'player', desc: 'Your Focus meter never runs out.', code: 'D U U D U D U D U R', unlock: 'Finish the story' },
-  { name: 'Body Armor', cat: 'player', desc: 'Adds body armor to your loadout.', code: 'D U L U U U U U D D', unlock: 'Complete 100 workouts' },
-  { name: 'Drunk', cat: 'player', desc: '', code: null, unlock: null },
-  { name: 'No Fall Damage', cat: 'player', desc: '', code: null, unlock: null },
-  { name: 'Parachute', cat: 'player', desc: '', code: null, unlock: null },
-  { name: 'Repair Vehicle', cat: 'player', desc: '', code: null, unlock: null },
-  { name: 'Unlimited Nitrous', cat: 'player', desc: '', code: null, unlock: null },
-
-  // COMBAT (11)
-  { name: 'Max Ammo', cat: 'combat', desc: 'Fills every weapon you carry.', code: 'D U R D L L U U D L', unlock: 'Earn 25 bronze medals (or better) at shooting ranges' },
-  { name: 'Infinite Ammo', cat: 'combat', desc: 'Ammo never runs out.', code: 'D U R D L L U D D D', unlock: 'Earn 25 silver medals (or better) at shooting ranges' },
-  { name: 'No Reload', cat: 'combat', desc: 'Unlimited ammo with no reloading.', code: 'D U R D L L U D D U', unlock: 'Earn 25 gold medals at shooting ranges' },
-  { name: 'Attack Force', cat: 'combat', desc: 'Bullets and melee hits launch people.', code: 'D U L L R D D U D', unlock: 'Finish the story' },
-  { name: 'Exploding Balls', cat: 'combat', desc: 'Sports balls explode on impact.', code: 'D U L L R D D U R', unlock: 'Damage 20 enemies with explosives' },
-  { name: 'Vehicle Force', cat: 'combat', desc: 'Hitting people with a vehicle launches them.', code: 'D U L L R D L U D', unlock: 'Kill 25 enemies with a vehicle' },
-  { name: 'All Explosive Weapons', cat: 'combat', desc: '', code: null, unlock: null },
-  { name: 'Incendiary Ammo', cat: 'combat', desc: '', code: null, unlock: null },
-  { name: 'Exploding Bottles', cat: 'combat', desc: '', code: null, unlock: null },
-  { name: 'Explosive Shotgun', cat: 'combat', desc: '', code: null, unlock: null },
-  { name: 'Hauners H-AT', cat: 'combat', desc: '', code: null, unlock: null },
-
-  // VEHICLE SPAWNS (21)
-  { name: 'Maibatsu Boomazoom', cat: 'vehicle', desc: 'Spawns the Maibatsu Boomazoom.', code: 'L U R D L L U L', unlock: 'Complete 5 shopping challenges' },
-  { name: 'MTL Pumper', cat: 'vehicle', desc: 'Spawns the MTL Pumper.', code: 'L U R D L R R U', unlock: 'Shown in the Progress menu' },
-  { name: 'HVY Bulldozer', cat: 'vehicle', desc: 'Spawns the HVY Bulldozer.', code: 'L U R D L R R D', unlock: 'Shown in the Progress menu' },
-  { name: 'Interstate Ambulance', cat: 'vehicle', desc: 'Vehicle spawn.', code: null, unlock: null },
-  { name: 'Airboat 09', cat: 'vehicle', desc: 'Vehicle spawn.', code: null, unlock: null },
-  { name: 'Bravado Banshee', cat: 'vehicle', desc: 'Vehicle spawn.', code: null, unlock: null },
-  { name: 'Tuff BMX', cat: 'vehicle', desc: 'Vehicle spawn.', code: null, unlock: null },
-  { name: 'Nagasaki Carbon RS', cat: 'vehicle', desc: 'Vehicle spawn.', code: null, unlock: null },
-  { name: "'65 Vapid Dominator", cat: 'vehicle', desc: 'Vehicle spawn.', code: null, unlock: null },
-  { name: 'Progen Emerus', cat: 'vehicle', desc: 'Vehicle spawn.', code: null, unlock: null },
-  { name: 'Inflatable Flamingo', cat: 'vehicle', desc: 'Vehicle spawn.', code: null, unlock: null },
-  { name: 'Vapid Stanier G2 Taxi', cat: 'vehicle', desc: 'Vehicle spawn.', code: null, unlock: null },
-  { name: 'Hauners P-996 Lazer', cat: 'vehicle', desc: 'Vehicle spawn.', code: null, unlock: null },
-  { name: 'Lapwing Mallard', cat: 'vehicle', desc: 'Vehicle spawn.', code: null, unlock: null },
-  { name: 'Brimstone Golfer', cat: 'vehicle', desc: 'Vehicle spawn.', code: null, unlock: null },
-  { name: 'Hauners Rhino Tank', cat: 'vehicle', desc: 'Vehicle spawn.', code: null, unlock: null },
-  { name: 'Maibatsu Sanchez', cat: 'vehicle', desc: 'Vehicle spawn.', code: null, unlock: null },
-  { name: 'Nagasaki Sea Sparrow', cat: 'vehicle', desc: 'Vehicle spawn.', code: null, unlock: null },
-  { name: 'Speeder 700 GT', cat: 'vehicle', desc: 'Vehicle spawn.', code: null, unlock: null },
-  { name: 'Truffade Thrax', cat: 'vehicle', desc: 'Vehicle spawn.', code: null, unlock: null },
-  { name: 'Western Zombie Bobber', cat: 'vehicle', desc: 'Vehicle spawn.', code: null, unlock: null },
-
-  // TIME & WEATHER (3)
-  { name: 'Cycle Weather', cat: 'world', desc: 'Switches to the next weather type.', code: 'D R U D R U R', unlock: 'Disputed — sources disagree (finish the story vs. reveal the whole map)' },
-  { name: 'Move Time Forward', cat: 'world', desc: '', code: null, unlock: null },
-  { name: 'Pause Time of Day', cat: 'world', desc: '', code: null, unlock: null },
-
-  // SCREEN FILTERS (16)
-  { name: 'Cataclysm', cat: 'filter', desc: 'Murky, smoky screen filter.', code: 'D D U R R U L L R R', unlock: 'Shown in the Progress menu' },
-  { name: 'Dollhouse', cat: 'filter', desc: 'Bright colours with a narrow picture.', code: 'D D U R R U L L D R', unlock: 'Spend 8 hours with your partner' },
-  { name: 'Faded Glory', cat: 'filter', desc: 'Old colour CRT TV look.', code: 'D D U R R U L L L R', unlock: 'Rob 50 stores with your partner' },
-  { name: 'Golden Hour', cat: 'filter', desc: 'Screen filter.', code: null, unlock: null },
-  { name: 'Powdered Sugar', cat: 'filter', desc: 'Screen filter.', code: null, unlock: null },
-  { name: 'Pinhole', cat: 'filter', desc: 'Screen filter.', code: null, unlock: null },
-  { name: 'Neon Jungle', cat: 'filter', desc: 'Screen filter.', code: null, unlock: null },
-  { name: 'Yesteryear', cat: 'filter', desc: 'Screen filter.', code: null, unlock: null },
-  { name: 'Videotape', cat: 'filter', desc: 'Screen filter.', code: null, unlock: null },
-  { name: 'Dark Mirror', cat: 'filter', desc: 'Screen filter.', code: null, unlock: null },
-  { name: 'Migraine', cat: 'filter', desc: 'Screen filter.', code: null, unlock: null },
-  { name: 'Bubblegum', cat: 'filter', desc: 'Screen filter.', code: null, unlock: null },
-  { name: 'Fast Forward', cat: 'filter', desc: 'Screen filter.', code: null, unlock: null },
-  { name: 'Fisheye', cat: 'filter', desc: 'Screen filter.', code: null, unlock: null },
-  { name: 'Pixel Art', cat: 'filter', desc: 'Screen filter.', code: null, unlock: null },
-  { name: 'Hellscape', cat: 'filter', desc: 'Screen filter.', code: null, unlock: null }
-];
+// The full cheat list is served by the Worker (/api/vault/content) to members with an active pass.
+const CHEATS_DATA = (window.__VV_VAULT && window.__VV_VAULT.cheats) || [];
 
 const CHEAT_CAT_LABELS = { player: 'Player', combat: 'Combat', vehicle: 'Vehicle', world: 'Time & Weather', filter: 'Filter' };
 const CHEAT_ACTIVATION = { ps5: 'L1 + R1', xbox: 'LB + RB' };
