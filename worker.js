@@ -1590,6 +1590,10 @@ async function handleCashfreeCheckout(request, env) {
     if (!env.CASHFREE_CLIENT_ID || !env.CASHFREE_CLIENT_SECRET) {
       return json({ error: 'Payments are being set up. Please try again soon or email support@vicevault.linkwa.in.' }, 503);
     }
+    // Sandbox payments are fake money: only the admin may use them, or anyone could unlock a free pass.
+    if (env.CASHFREE_MODE !== 'production' && !isAdminEmail(sessionEmail, env)) {
+      return json({ error: 'Payments open in a day or two. Meanwhile, grab the free GTA 6 cheat sheet on our Cheat Codes page.' }, 503);
+    }
     const body = await request.json().catch(() => ({}));
     const str = (v, max) => (typeof v === 'string' && v ? v.slice(0, max) : '');
 
