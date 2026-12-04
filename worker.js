@@ -1612,6 +1612,37 @@ async function notifyDiscord(env, title, fields) {
   } catch (e) {}
 }
 
+function escapeHTML(s) {
+  return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+// Tells the owner a buyer is waiting: UPI passes only unlock after approval in admin.html
+async function emailOwnerUpiClaim(claim, env) {
+  if (!env.ADMIN_EMAIL) { console.error('UPI alert not sent: ADMIN_EMAIL missing'); return false; }
+  return sendEmail({
+    to: env.ADMIN_EMAIL,
+    subject: `UPI payment to approve: ₹${UPI_AMOUNT_INR}, UTR ${claim.utr}`,
+    html: `<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.6;color:#111">
+      <p>A buyer says they paid by UPI and is waiting for their Vault Pass.</p>
+      <p><strong>Amount:</strong> ₹${UPI_AMOUNT_INR}<br><strong>UTR:</strong> ${claim.utr}<br><strong>Buyer:</strong> ${escapeHTML(claim.email)}</p>
+      <p>Find this UTR in your bank or UPI app first, then approve or reject it under "UPI payments":</p>
+      <p><a href="${SITE_ORIGIN}/admin">Open admin</a></p></div>`
+  }, env);
+}
+
+async function emailBuyerUpiRejected(claim, env) {
+  return sendEmail({
+    to: claim.email,
+    subject: "We couldn't find your UPI payment",
+    html: `<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.6;color:#111">
+      <p>Hi,</p>
+      <p>We couldn't match UPI transaction <strong>${claim.utr}</strong> to a ₹${UPI_AMOUNT_INR} payment, so your Vault Pass isn't active yet.</p>
+      <p><strong>If money left your account:</strong> reply to this email with a screenshot of the payment and we'll sort it out. Please don't pay again.</p>
+      <p><strong>If the transaction ID was mistyped:</strong> submit the correct 12-digit UTR on the <a href="${SITE_ORIGIN}/signup">payment page</a>.</p>
+      <p>Vice Vault<br>${SUPPORT_EMAIL}</p></div>`
+  }, env);
+}
+
 async function handleUpiInfo(request, env) {
   const sessionEmail = await getSessionEmail(request, env);
   if (!sessionEmail) return json({ error: 'Please sign in before checking out.' }, 401);
@@ -1658,6 +1689,7 @@ async function handleUpiSubmit(request, env) {
       { name: 'UTR', value: utr, inline: true },
       { name: 'Amount', value: `₹${UPI_AMOUNT_INR}`, inline: true }
     ]);
+    await emailOwnerUpiClaim(claim, env); // never throws; the claim is already saved
     return json({ success: true });
   } catch (e) {
     return json({ error: e.message }, 500);
@@ -1712,6 +1744,8 @@ async function handleAdminUpiDecide(request, env) {
         firstName: claim.firstName, lastName: claim.lastName, fbp: claim.fbp, fbc: claim.fbc,
         sourceUrl: claim.sourceUrl, clientIp: claim.clientIp ?? null, clientUa: claim.clientUa ?? null
       });
+    } else {
+      await emailBuyerUpiRejected(claim, env);
     }
     return json({ success: true, status: claim.status });
   } catch (e) {
