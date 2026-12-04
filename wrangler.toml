@@ -53,7 +53,7 @@ META_PIXEL_ID = "1647353937424013"
 # 4. wrangler secret put RESEND_API_KEY
 #    → paste your key from resend.com
 # 5. wrangler secret put FROM_EMAIL
-#    → type: noreply@vicevault.linkwa.in
+#    → optional; defaults to Vice Vault <noreply@vicevault.live>
 # 6. wrangler secret put ADMIN_EMAIL
 #    → type your personal email for admin notifications
 # 7. wrangler deploy

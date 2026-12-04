@@ -7,7 +7,7 @@
  * KV Namespace binding: VICE_VAULT_KV
  * Environment variables needed:
  *   RESEND_API_KEY    — from resend.com (free tier: 3000 emails/mo)
- *   FROM_EMAIL        — noreply@vicevault.linkwa.in
+ *   FROM_EMAIL        — optional; defaults to Vice Vault <noreply@vicevault.live>
  *   ADMIN_EMAIL       — your@email.com
  *
  * Deploy steps:
@@ -127,6 +127,29 @@ async function sendMetaEvent(env, request, { eventName, email, value, tier, even
   }
 }
 
+// ─── EMAIL: SENDING ─────────────────────────────────────────
+// Every email goes through here. Returns true only when Resend accepted it, so callers never
+// tell someone an email is coming when it was refused. Replies go to support@ (forwarded by
+// Cloudflare Email Routing). The sending domain must be verified in Resend.
+const SUPPORT_EMAIL = 'support@vicevault.live';
+const DEFAULT_FROM = 'Vice Vault <noreply@vicevault.live>';
+
+async function sendEmail(message, env) {
+  if (!env.RESEND_API_KEY) { console.error('Email not sent: RESEND_API_KEY missing'); return false; }
+  try {
+    const res = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ from: env.FROM_EMAIL || DEFAULT_FROM, reply_to: SUPPORT_EMAIL, ...message })
+    });
+    if (res.ok) return true;
+    console.error('Resend refused email', res.status, (await res.text()).slice(0, 300));
+  } catch (e) {
+    console.error('Email send error:', e.message);
+  }
+  return false;
+}
+
 // ─── EMAIL: UNSUBSCRIBE LINKS ───────────────────────────────
 // Signed so nobody can unsubscribe someone else by guessing their address.
 async function unsubscribeSig(email, env) {
@@ -165,15 +188,35 @@ async function handleUnsubscribe(url, env) {
 
 // ─── EMAIL: FOLLOW-UP SEQUENCE ──────────────────────────────
 // Queue keys sort by due time: "nurture:<13-digit ms>:<step>:<email>". The hourly cron sends what is due.
+// Step 0 is only used to retry a cheat sheet that could not be sent at signup.
+const NURTURE_MAX_TRIES = 5;
 const NURTURE_STEPS = [
   { step: 1, afterDays: 2 },   // free beginner tips (value)
   { step: 2, afterDays: 5 }    // Vault Pass offer
 ];
 const NURTURE_MAX_PER_RUN = 30; // Resend free tier = 100 emails/day; leave room for receipts and welcomes
 
-async function queueNurture(email, step, afterDays, env) {
-  const due = Date.now() + afterDays * 86400 * 1000;
-  await env.VICE_VAULT_KV.put(`nurture:${String(due).padStart(13, '0')}:${step}:${email}`, '1', { expirationTtl: 60 * 86400 });
+async function queueNurture(email, step, afterDays, env, attempt = 1) {
+  const due = Math.round(Date.now() + afterDays * 86400 * 1000);
+  await env.VICE_VAULT_KV.put(`nurture:${String(due).padStart(13, '0')}:${step}:${email}`, String(attempt), { expirationTtl: 60 * 86400 });
+}
+
+// Sends the cheat sheet and starts the follow-ups; if it can't be sent now, the hourly cron retries it
+async function startEmailSequence(email, env) {
+  const sent = await sendWelcomeEmail(email, null, env, 'newsletter');
+  if (sent) {
+    await markCheatSheetSent(email, env);
+    await queueNurture(email, NURTURE_STEPS[0].step, NURTURE_STEPS[0].afterDays, env);
+  } else {
+    await queueNurture(email, 0, 1 / 24, env);
+  }
+  return sent;
+}
+
+async function markCheatSheetSent(email, env) {
+  const rec = await env.VICE_VAULT_KV.get(`newsletter:${email}`);
+  if (!rec) return;
+  await env.VICE_VAULT_KV.put(`newsletter:${email}`, JSON.stringify({ ...JSON.parse(rec), cheatSheetSentAt: new Date().toISOString() }));
 }
 
 async function runNurture(env) {
@@ -187,6 +230,7 @@ async function runNurture(env) {
     if (sent >= NURTURE_MAX_PER_RUN) break;
     const email = rest.join(':');
     const step = parseInt(stepStr, 10);
+    const attempt = parseInt(await env.VICE_VAULT_KV.get(k.name), 10) || 1;
     await env.VICE_VAULT_KV.delete(k.name);
 
     const rec = await env.VICE_VAULT_KV.get(`newsletter:${email}`);
@@ -194,8 +238,16 @@ async function runNurture(env) {
     const userStr = await env.VICE_VAULT_KV.get(`user:${email}`);
     if (userStr && hasActiveAccess(JSON.parse(userStr))) continue;   // already a paying member
 
-    await sendNurtureEmail(email, step, env);
+    const ok = step === 0
+      ? await sendWelcomeEmail(email, null, env, 'newsletter')
+      : await sendNurtureEmail(email, step, env);
     sent++;
+    if (!ok) {
+      // Keep the same step and try again later instead of skipping it
+      if (attempt < NURTURE_MAX_TRIES) await queueNurture(email, step, 0.25, env, attempt + 1);
+      continue;
+    }
+    if (step === 0) await markCheatSheetSent(email, env);
     const next = NURTURE_STEPS.find(s => s.step === step + 1);
     if (next) {
       const prev = NURTURE_STEPS.find(s => s.step === step);
@@ -210,16 +262,10 @@ async function sendNurtureEmail(email, step, env) {
     ? 'The GTA 6 mistake that costs new players all their cash'
     : 'Every Vice Vault guide for ₹499 this month';
   const html = step === 1 ? nurtureTipsHTML(unsub) : nurtureOfferHTML(unsub);
-  try {
-    await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: { 'Authorization': `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        from: env.FROM_EMAIL || 'noreply@vicevault.linkwa.in', to: email, subject, html,
-        headers: { 'List-Unsubscribe': `<${unsub}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' }
-      })
-    });
-  } catch (e) { console.error('Nurture email error:', e.message); }
+  return sendEmail({
+    to: email, subject, html,
+    headers: { 'List-Unsubscribe': `<${unsub}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' }
+  }, env);
 }
 
 function b64urlEncode(str) {
@@ -492,8 +538,7 @@ async function handleWaitlist(request, env) {
     }));
 
     // Send welcome email (the cheat sheet) and start the follow-up sequence
-    await sendWelcomeEmail(email, position, env, 'waitlist');
-    await queueNurture(email, NURTURE_STEPS[0].step, NURTURE_STEPS[0].afterDays, env);
+    const sent = await startEmailSequence(email, env);
 
     // Notify admin every 100 signups
     if (position % 100 === 0) {
@@ -524,7 +569,7 @@ async function handleWaitlist(request, env) {
     return json({
       success: true,
       position,
-      message: `You're on the list! Check your email.`,
+      message: sent ? "You're on the list! Check your email." : "You're on the list! Your email is delayed, but we'll keep trying.",
     });
 
   } catch (err) {
@@ -620,6 +665,9 @@ async function realWaitlistCount(env) {
 }
 
 // ─── NEWSLETTER HANDLER ─────────────────────────────────────
+const CHEAT_SHEET_SENT_MSG = 'Done! The cheat sheet is on its way to your inbox. Check spam if you don\'t see it.';
+const CHEAT_SHEET_LATE_MSG = "You're signed up, but the email is delayed. We'll keep trying; all the codes are on the cheat codes page right now.";
+
 async function handleNewsletter(request, env) {
   try {
     const body = await request.json();
@@ -631,7 +679,13 @@ async function handleNewsletter(request, env) {
 
     const existing = await env.VICE_VAULT_KV.get(`newsletter:${email}`);
     if (existing && JSON.parse(existing).active !== false) {
-      return json({ success: true, duplicate: true, message: "You're already subscribed — check your inbox for the cheat sheet." });
+      // Signed up before but the cheat sheet never went out: send it now that they've asked again
+      if (!JSON.parse(existing).cheatSheetSentAt) {
+        const resent = await sendWelcomeEmail(email, null, env, 'newsletter');
+        if (resent) await markCheatSheetSent(email, env);
+        return json({ success: true, duplicate: true, message: resent ? CHEAT_SHEET_SENT_MSG : CHEAT_SHEET_LATE_MSG });
+      }
+      return json({ success: true, duplicate: true, message: "You're already subscribed. Check your inbox (and spam folder) for the cheat sheet." });
     }
 
     const source = String(body.source || 'newsletter-form').slice(0, 40);
@@ -652,8 +706,7 @@ async function handleNewsletter(request, env) {
     }
 
     // Welcome email = the cheat sheet, then the follow-up sequence
-    await sendWelcomeEmail(email, null, env, 'newsletter');
-    await queueNurture(email, NURTURE_STEPS[0].step, NURTURE_STEPS[0].afterDays, env);
+    const sent = await startEmailSequence(email, env);
 
     // Report the signup to Meta (server side, same event ID as the browser Pixel)
     if (typeof body.eventId === 'string' && body.eventId.length <= 64) {
@@ -662,7 +715,7 @@ async function handleNewsletter(request, env) {
 
     return json({
       success: true,
-      message: "Done! The cheat sheet is on its way to your inbox.",
+      message: sent ? CHEAT_SHEET_SENT_MSG : CHEAT_SHEET_LATE_MSG,
     });
 
   } catch (err) {
@@ -684,9 +737,6 @@ async function handleStats(env) {
 
 // ─── SEND WELCOME EMAIL ─────────────────────────────────────
 async function sendWelcomeEmail(email, details, env, type) {
-  if (!env.RESEND_API_KEY) return; // Skip if no key configured
-
-  const isWaitlist = type === 'waitlist';
   const isPremium = type === 'premium';
   
   let subject = 'Your GTA 6 cheat sheet: all 18 known codes 🎮';
@@ -699,45 +749,17 @@ async function sendWelcomeEmail(email, details, env, type) {
   const html = isPremium ? premiumEmailHTML(details) : cheatSheetEmailHTML(unsub);
   const extraHeaders = unsub ? { 'List-Unsubscribe': `<${unsub}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } : undefined;
 
-  try {
-    await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${env.RESEND_API_KEY}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        from: env.FROM_EMAIL || 'noreply@vicevault.linkwa.in',
-        to: email,
-        subject,
-        html,
-        ...(extraHeaders ? { headers: extraHeaders } : {}),
-      }),
-    });
-  } catch (err) {
-    console.error('Email send error:', err);
-    // Don't fail the request if email fails
-  }
+  return sendEmail({ to: email, subject, html, ...(extraHeaders ? { headers: extraHeaders } : {}) }, env);
 }
 
 // ─── ADMIN NOTIFICATION ─────────────────────────────────────
 async function sendAdminNotification(count, env) {
-  if (!env.RESEND_API_KEY || !env.ADMIN_EMAIL) return;
-  try {
-    await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${env.RESEND_API_KEY}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        from: env.FROM_EMAIL || 'noreply@vicevault.linkwa.in',
-        to: env.ADMIN_EMAIL,
-        subject: `🎯 Vice Vault waitlist hit ${count.toLocaleString()} signups`,
-        html: `<p>Vice Vault waitlist just crossed <strong>${count.toLocaleString()}</strong> signups. Keep going!</p>`,
-      }),
-    });
-  } catch {}
+  if (!env.ADMIN_EMAIL) return;
+  await sendEmail({
+    to: env.ADMIN_EMAIL,
+    subject: `🎯 Vice Vault waitlist hit ${count.toLocaleString()} signups`,
+    html: `<p>Vice Vault waitlist just crossed <strong>${count.toLocaleString()}</strong> signups. Keep going!</p>`,
+  }, env);
 }
 
 // ─── EMAIL TEMPLATES ────────────────────────────────────────
@@ -853,7 +875,7 @@ function premiumEmailHTML(tier) {
     </div>
     <a href="https://vicevault.live/dashboard.html" style="display:inline-block;background-color:#0070f3;color:#030308;font-size:13px;font-weight:800;letter-spacing:1.5px;text-transform:uppercase;padding:14px 35px;border-radius:2px;text-decoration:none;margin-bottom:30px">Go to Dashboard →</a>
     <div style="font-size:11px;color:#7a788a;border-top:1px solid rgba(255,255,255,0.05);padding-top:20px;line-height:1.6;text-align:center">
-      Got questions? Hit us up at support@vicevault.linkwa.in. Plans don't auto-renew: your access runs for the period you paid for, and we'll never charge you again unless you choose to renew.
+      Got questions? Hit us up at ${SUPPORT_EMAIL}. Plans don't auto-renew: your access runs for the period you paid for, and we'll never charge you again unless you choose to renew.
     </div>
   </div>
 </body>
@@ -892,22 +914,14 @@ async function handleSendOTP(request, env) {
     await env.VICE_VAULT_KV.put(`otp_cooldown:${cleanEmail}`, '1', { expirationTtl: 60 });
 
     // Send email via Resend
-    if (env.RESEND_API_KEY) {
-      await fetch('https://api.resend.com/emails', {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${env.RESEND_API_KEY}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          from: env.FROM_EMAIL || 'noreply@vicevault.linkwa.in',
-          to: cleanEmail,
-          subject: `${otp} is your Vice Vault verification code`,
-          html: otpEmailHTML(otp),
-        }),
-      });
-    } else {
-      console.log(`Resend not configured. Generated OTP for ${cleanEmail}: ${otp}`);
+    const sent = await sendEmail({
+      to: cleanEmail,
+      subject: `${otp} is your Vice Vault verification code`,
+      html: otpEmailHTML(otp),
+    }, env);
+    if (!sent) {
+      await env.VICE_VAULT_KV.delete(`otp:${cleanEmail}`);
+      return json({ error: "We couldn't send the code right now. Please sign in with Google or Discord, or try again in a minute." }, 502);
     }
 
     return json({ success: true });

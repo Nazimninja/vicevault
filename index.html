@@ -808,10 +808,12 @@ function filt(btn,cat){
 async function subscribeNL(){
   const email=document.getElementById('nl-email').value.trim();
   if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){document.getElementById('nl-email').style.borderColor='#0070f3';return;}
+  let r;
   try{
-    if(window.VV&&VV.subscribeLead){await VV.subscribeLead(email,'homepage-cta');}
-    else{await fetch('/api/newsletter',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,source:'homepage-cta'})});}
+    if(window.VV&&VV.subscribeLead){r=await VV.subscribeLead(email,'homepage-cta');}
+    else{r=await (await fetch('/api/newsletter',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,source:'homepage-cta'})})).json();}
   }catch(e){}
+  if(!r||!r.success){alert((r&&r.error)||'Something went wrong. Please try again.');return;}
   document.getElementById('nl-email').value='';
   document.getElementById('nl-email').placeholder='✓ Done! Check your inbox for the cheat sheet.';
   document.getElementById('nl-email').style.borderColor='var(--teal)';

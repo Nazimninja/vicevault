@@ -21,7 +21,7 @@
   - **Serverless Backend**: Cloudflare Worker (`worker.js` / `wrangler.toml` named `vice-vault-api`) running with `nodejs_compat`.
   - **Storage**: Cloudflare Workers KV (`VICE_VAULT_KV`, ID: `31d5ed49d5ee4891a890ad47f4aad99a`, Preview ID: `f2c6cbddba344806aed74123479fa214`).
   - **Automated Cron Jobs**: Hourly cron (`0 * * * *`) to synchronize subscription states and Discord roles.
-  - **Email Service**: Resend API (`RESEND_API_KEY`) via `noreply@vicevault.linkwa.in` with admin notifications to `ADMIN_EMAIL`.
+  - **Email Service**: Resend API (`RESEND_API_KEY`) via `noreply@vicevault.live` (domain verified in Resend); replies go to `support@vicevault.live`, forwarded by Cloudflare Email Routing, with admin notifications to `ADMIN_EMAIL`.
 
 ---
 
