@@ -676,6 +676,11 @@ html.lenis, html.lenis body, html.lenis-smooth, html.lenis-scrolling {
   align-items: center;
   justify-content: center;
 }
+/* Show the close button only while the mobile menu is open (it used to cover the menu icon) */
+@supports selector(:has(*)) {
+  nav:not(:has(.nav-toggle.active)) .nav-close-btn { display: none !important; }
+  nav:has(.nav-toggle.active) .nav-toggle { visibility: hidden; }
+}
 .nav-close-btn:hover {
   background: rgba(255, 255, 255, 0.18);
 }
@@ -1559,7 +1564,15 @@ html.lenis, html.lenis body, html.lenis-smooth, html.lenis-scrolling {
     });
   }
 
-  // Renders into any <div data-vv-lead="source-name"></div>
+  // Visitors who clicked one of our Meta ads (the ad links carry utm_medium=paid; Meta adds fbclid)
+  function isAdVisitor() {
+    const p = new URLSearchParams(window.location.search);
+    return p.get('utm_medium') === 'paid' || p.has('fbclid');
+  }
+
+  // Renders into any <div data-vv-lead="source-name"></div>.
+  // The ads promise the cheat sheet by email, so ad visitors get the box right under the headline;
+  // everyone else keeps it where the page puts it.
   function initLeadBoxes() {
     const slots = document.querySelectorAll('[data-vv-lead]');
     if (!slots.length) return;
@@ -1571,20 +1584,32 @@ html.lenis, html.lenis body, html.lenis-smooth, html.lenis-scrolling {
         .vv-lead h3{font-family:'Bebas Neue',sans-serif;font-size:1.9rem;letter-spacing:.04em;margin:0 0 .35rem;color:#fff;line-height:1.05}
         .vv-lead p{font-size:.92rem;color:#c9c6d6;margin:0 0 1.1rem;line-height:1.55}
         .vv-lead form{display:flex;gap:.6rem;flex-wrap:wrap;justify-content:center}
-        .vv-lead input{flex:1 1 220px;max-width:340px;padding:.85rem 1rem;border-radius:999px;border:1px solid rgba(255,255,255,.18);background:rgba(7,6,13,.75);color:#fff;font-size:.95rem}
+        .vv-lead input{flex:1 1 220px;max-width:340px;padding:.85rem 1rem;border-radius:999px;border:1px solid rgba(255,255,255,.18);background:rgba(7,6,13,.75);color:#fff;font-size:16px}
         .vv-lead button{padding:.85rem 1.4rem;border-radius:999px;border:0;background:linear-gradient(90deg,#ff3d9a,#c830ff);color:#fff;font-weight:800;letter-spacing:.06em;text-transform:uppercase;font-size:.82rem;cursor:pointer}
         .vv-lead button:disabled{opacity:.6;cursor:default}
         .vv-lead small{display:block;margin-top:.8rem;font-size:.72rem;color:#8d8a9e}
         .vv-lead .vv-lead-msg{margin-top:.8rem;font-size:.9rem;color:#00d4aa;font-weight:700}
-        .vv-lead .vv-lead-msg.err{color:#ff6b8b}`;
+        .vv-lead .vv-lead-msg.err{color:#ff6b8b}
+        .vv-lead-top{margin:1rem auto 1.6rem;padding:1.3rem 1.1rem}
+        @media(max-width:600px){.vv-lead-top input,.vv-lead-top button{flex:1 1 100%;max-width:none;width:100%}}`;
       document.head.appendChild(st);
     }
-    slots.forEach(slot => {
-      const source = slot.getAttribute('data-vv-lead') || 'lead-box';
-      slot.innerHTML = `<div class="vv-lead">
-        <h3>Get the cheat sheet by email</h3>
-        <p>All 18 known GTA 6 cheat codes on one page, plus how to enter them, free. Then two short emails with the beginner tips that save your cash.</p>
-        <form novalidate><input type="email" placeholder="Your email" aria-label="Your email" required><button type="submit">Send it</button></form>
+    const fromAd = isAdVisitor();
+    const headline = fromAd ? document.querySelector('h1') : null;
+    slots.forEach((slot, i) => {
+      let source = slot.getAttribute('data-vv-lead') || 'lead-box';
+      const onTop = !!headline && i === 0;
+      if (onTop) {
+        source += '-ad'; // lets us count ad signups separately
+        slot.style.cssText = 'position:relative;z-index:2;width:100%;padding:0';
+        headline.insertAdjacentElement('afterend', slot);
+      }
+      slot.innerHTML = `<div class="vv-lead${onTop ? ' vv-lead-top' : ''}">
+        <h3>${onTop ? 'Get your free cheat sheet' : 'Get the cheat sheet by email'}</h3>
+        <p>${onTop
+          ? 'All 18 known GTA 6 codes on one page, plus how to enter them on PS5 and Xbox. We email it to you, then send two short emails with tips and our Vault Pass offer.'
+          : 'All 18 known GTA 6 cheat codes on one page, plus how to enter them, free. Then two short emails with the beginner tips that save your cash.'}</p>
+        <form novalidate><input type="email" inputmode="email" autocomplete="email" placeholder="Your email" aria-label="Your email" required><button type="submit">${onTop ? 'Send my cheat sheet' : 'Send it'}</button></form>
         <div class="vv-lead-msg" hidden></div>
         <small>No spam. One click to unsubscribe. <a href="privacy.html" style="color:#8d8a9e">Privacy</a></small>
       </div>`;
@@ -1596,7 +1621,7 @@ html.lenis, html.lenis body, html.lenis-smooth, html.lenis-scrolling {
         msg.hidden = false;
         msg.classList.toggle('err', !r.success);
         msg.textContent = r.success ? (r.message || 'Done! Check your inbox.') : (r.error || 'Something went wrong. Please try again.');
-        if (r.success) { form.style.display = 'none'; } else { btn.disabled = false; btn.textContent = 'Send it'; }
+        if (r.success) { form.style.display = 'none'; } else { btn.disabled = false; btn.textContent = onTop ? 'Send my cheat sheet' : 'Send it'; }
       });
     });
   }
