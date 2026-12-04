@@ -390,6 +390,8 @@ export default {
       response = await handleUpiInfo(request, env);
     } else if (url.pathname === '/api/pay/upi/submit' && request.method === 'POST') {
       response = await handleUpiSubmit(request, env);
+    } else if (url.pathname === '/api/pay/upi/status' && request.method === 'POST') {
+      response = await handleUpiStatus(request, env);
     } else if (url.pathname.startsWith('/api/admin/')) {
       if (!getSessionSecret(env) || !env.ADMIN_EMAIL) {
         response = json({ error: 'Admin configuration missing' }, 500);
@@ -1646,6 +1648,24 @@ async function handleUpiSubmit(request, env) {
   } catch (e) {
     return json({ error: e.message }, 500);
   }
+}
+
+// The signed-in buyer's most recent UPI claim, so the payment page can say "we're checking it"
+async function handleUpiStatus(request, env) {
+  const email = await getSessionEmail(request, env);
+  if (!email) return json({ error: 'Not signed in', authRequired: true }, 401);
+  const list = await env.VICE_VAULT_KV.list({ prefix: 'upiclaim:' });
+  let latest = null;
+  for (const k of list.keys) {
+    const c = JSON.parse(await env.VICE_VAULT_KV.get(k.name) || 'null');
+    if (!c || c.email !== email) continue;
+    const better = !latest
+      || (c.status === 'pending' && latest.status !== 'pending')
+      || (c.status === latest.status && String(c.submittedAt) > String(latest.submittedAt))
+      || (latest.status !== 'pending' && c.status !== 'pending' && String(c.submittedAt) > String(latest.submittedAt));
+    if (better) latest = c;
+  }
+  return json({ success: true, claim: latest ? { status: latest.status, utr: latest.utr, submittedAt: latest.submittedAt } : null });
 }
 
 async function handleAdminUpiClaims(env) {

@@ -737,6 +737,25 @@ async function submitUpi(){
   }
 }
 
+// If this buyer already sent a UPI transaction ID, say so instead of asking them to pay again
+async function showUpiClaimState(){
+  if (!window.VV || !VV.upiStatus || !localStorage.getItem('vv_session')) return;
+  const c = await VV.upiStatus();
+  if (!c) return;
+  const done = document.getElementById('upiDone');
+  const when = c.submittedAt ? new Date(c.submittedAt).toLocaleString() : '';
+  if (c.status === 'pending') {
+    done.innerHTML = `⏳ <strong>We're checking your UPI payment.</strong> UTR ${String(c.utr).replace(/\D/g,'')} was sent ${when}. Your Vault Pass activates as soon as it's confirmed, usually within a few hours, and we'll email you. No need to pay again.`;
+    done.style.display = 'block';
+    document.getElementById('upiStartBtn').style.display = 'none';
+    document.getElementById('upiBox').style.display = 'none';
+    document.querySelector('.pm-choice').style.display = 'none';
+  } else if (c.status === 'rejected') {
+    done.innerHTML = `⚠️ We couldn't match UPI transaction ${String(c.utr).replace(/\D/g,'')} to a payment. If money left your account, reply to your Vice Vault email with a screenshot of the payment and we'll sort it out. Otherwise you can pay again below.`;
+    done.style.display = 'block';
+  }
+}
+
 async function launchRazorpay(){
   // Determine tier string
   let tierId = 'pro';
@@ -1029,6 +1048,7 @@ if (stepParam === '3') {
   };
   localStorage.setItem('vv_user', JSON.stringify(userObj));
   goStep(3);
+  showUpiClaimState();
 } else if (stepParam === '2' || emailParam) {
   goStep(2);
 } else {

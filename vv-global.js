@@ -2001,9 +2001,19 @@ html.lenis, html.lenis body, html.lenis-smooth, html.lenis-scrolling {
     return res.json();
   }
 
+  // Latest UPI claim for the signed-in buyer: { status, utr, submittedAt } or null
+  async function upiStatus() {
+    try {
+      const res = await fetch(`${API_BASE}/api/pay/upi/status`, { method: 'POST', headers: authHeaders(), body: '{}' });
+      if (!res.ok) return null;
+      return (await res.json()).claim || null;
+    } catch (e) { return null; }
+  }
+
   // Expose to global scope
   window.VV = window.VV || {};
   window.VV.pay = initCheckout;
+  window.VV.upiStatus = upiStatus;
   window.VV.upiInfo = upiInfo;
   window.VV.upiSubmit = upiSubmit;
   window.VV.track = track;
