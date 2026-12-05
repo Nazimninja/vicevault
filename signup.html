@@ -427,7 +427,7 @@ nav{position:fixed;top:0;left:0;right:0;z-index:500;display:flex;align-items:cen
 
     <!-- HOW TO PAY -->
     <div class="pm-choice" role="tablist" aria-label="Choose how to pay">
-      <button type="button" class="pm-opt active" id="pmOptUpi" role="tab" aria-selected="true" onclick="choosePay('upi')">📱 UPI <small>India · no fees</small></button>
+      <button type="button" class="pm-opt active" id="pmOptUpi" role="tab" aria-selected="true" onclick="choosePay('upi')">📱 UPI <small>India · ₹699, no GST</small></button>
       <button type="button" class="pm-opt" id="pmOptCard" role="tab" aria-selected="false" onclick="choosePay('card')">💳 Card <small>Worldwide</small></button>
     </div>
 
@@ -456,6 +456,7 @@ nav{position:fixed;top:0;left:0;right:0;z-index:500;display:flex;align-items:cen
     <!-- CARD (GUMROAD) -->
     <div id="payCard" style="display:none">
       <p style="font-size:.78rem;color:var(--muted);margin:0 0 1rem">🌍 Debit and credit cards from any country, plus PayPal. ₹699 a month is roughly US$8; the checkout shows the exact amount in your currency. It renews monthly until you cancel, which you can do anytime from your Gumroad receipt. Your payment is processed by Gumroad, which may appear on your statement.</p>
+      <div style="background:rgba(255,184,0,.08);border:1px solid rgba(255,184,0,.35);border-radius:6px;padding:.7rem .9rem;margin:0 0 1rem;font-size:.8rem;line-height:1.5;color:var(--white)">🇮🇳 <strong>Paying with an Indian card?</strong> Gumroad adds 18% GST at checkout, so the total is ₹824.52 a month. <a href="#" onclick="choosePay('upi');return false" style="color:var(--gold);font-weight:700">Pay by UPI instead</a> to pay just ₹699. Outside India, Gumroad adds your local sales tax or VAT where it applies.</div>
       <div class="secure-note"><span class="lock">🔒</span>Secure checkout by Gumroad · 256-bit SSL encryption</div>
       <button class="pay-btn" id="payBtn" onclick="launchRazorpay()">
         <span id="payBtnText">Pay ₹699/month by card — Unlock the Vault</span>
