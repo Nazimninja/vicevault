@@ -94,9 +94,9 @@
       document.addEventListener('DOMContentLoaded', () => {
         // Determine tier details
         const tierId = user.tier || 'pro';
-        // One product: the ₹499 Vault Pass (older soldier/elite members are shown the same way)
+        // One product: the ₹699/month Vault Pass (older soldier/elite members are shown the same way)
         const tierName = 'Vault Pass';
-        const tierPrice = '499';
+        const tierPrice = '699';
 
         const targetDate = new Date('2026-11-19T06:00:00+05:30');
         const isLive = new Date() >= targetDate;
@@ -196,8 +196,13 @@
           const descEl = upgradeCard.querySelector('p');
           const btnEl = upgradeCard.querySelector('.sb-upgrade-btn');
           if (titleEl) titleEl.textContent = 'Your Vault Pass';
-          if (descEl) descEl.textContent = 'Renew any time. Early renewals add 30 days on top of the time you have left.';
-          if (btnEl) { btnEl.href = 'signup.html'; btnEl.textContent = 'Renew — ₹499'; }
+          if (user.autoRenew) {
+            if (descEl) descEl.textContent = 'Renews automatically each month by card. Cancel anytime with the "Manage membership" link in your Gumroad receipt.';
+            if (btnEl) btnEl.style.display = 'none';
+          } else {
+            if (descEl) descEl.textContent = 'Pay for your next month any time. Paying early adds 30 days on top of the time you have left.';
+            if (btnEl) { btnEl.href = 'signup.html'; btnEl.textContent = 'Renew — ₹699'; }
+          }
         }
 
         // Add timer function if pre-launch
@@ -788,8 +793,8 @@ a{color:inherit;text-decoration:none}
   </nav>
   <div class="sb-upgrade">
     <div class="sb-upgrade-t">Get the Vault Pass</div>
-    <p>Every guide, the full cheat vault and the Discord crew for 30 days.</p>
-    <a href="signup.html" class="sb-upgrade-btn">Get it — ₹499</a>
+    <p>Every guide, the full cheat vault and the Discord crew for ₹699 a month.</p>
+    <a href="signup.html" class="sb-upgrade-btn">Get it — ₹699/mo</a>
   </div>
 </aside>
 
@@ -934,7 +939,7 @@ a{color:inherit;text-decoration:none}
       </div>
 
       <h3 style="font-family:'Barlow Condensed',sans-serif;font-size:1.5rem;font-weight:800;color:var(--white);margin-bottom:.3rem;letter-spacing:.04em">Subscription Settings</h3>
-      <p style="font-size:.88rem;color:var(--muted);line-height:1.6;margin-bottom:2rem;border-bottom:1px solid var(--border);padding-bottom:1.5rem"><span id="paidUntilLine">Your plan</span> Plans don't auto-renew, so you'll never be charged again unless you choose to renew. After your paid period ends you get a 7-day grace period to renew.</p>
+      <p style="font-size:.88rem;color:var(--muted);line-height:1.6;margin-bottom:2rem;border-bottom:1px solid var(--border);padding-bottom:1.5rem"><span id="paidUntilLine">Your plan</span> <span id="renewLine">Pay for each month by UPI or card; we email you a few days before your month ends.</span> After your paid period ends you get a 7-day grace period to renew.</p>
       <script>
         (function () {
           try {
@@ -945,6 +950,9 @@ a{color:inherit;text-decoration:none}
                 d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) + '</strong>.';
             } else {
               document.getElementById('paidUntilLine').textContent = 'Your plan has no end date.';
+            }
+            if (u.autoRenew) {
+              document.getElementById('renewLine').textContent = 'Your card renews automatically each month. To cancel, use the "Manage membership" link in your Gumroad receipt email; you keep access until the end of the month you paid for.';
             }
           } catch (e) {}
         })();
@@ -1222,7 +1230,7 @@ a{color:inherit;text-decoration:none}
       
       <div style="display:flex;gap:1rem;justify-content:center;flex-wrap:wrap">
         <a id="lockedUpgradeBtn" href="signup.html" class="btn-g" style="padding:.85rem 2.2rem;font-size:.85rem;font-weight:800;letter-spacing:.12em;text-transform:uppercase;background:linear-gradient(90deg,#00f0ff,#0070f3)!important;color:#000!important;border:none;border-radius:2px;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;gap:.5rem">
-          Get the Vault Pass — ₹499 →
+          Get the Vault Pass — ₹699/mo →
         </a>
         <button class="btn-o" onclick="showView('dashboard')" style="padding:.85rem 1.8rem;font-size:.85rem;font-weight:800;letter-spacing:.12em;text-transform:uppercase;background:transparent;border:1px solid var(--border);color:var(--white);border-radius:2px;cursor:pointer">
           Return to Dashboard
@@ -1230,7 +1238,7 @@ a{color:inherit;text-decoration:none}
       </div>
       
       <div style="font-size:.72rem;color:var(--muted);margin-top:1.2rem">
-        Instant activation · No auto-renewal · 7-day grace period to renew
+        Instant activation · Cancel anytime · UPI or card
       </div>
     </div>
   </div>
@@ -1851,10 +1859,10 @@ function showView(v) {
       if (titleEl) titleEl.textContent = 'CLASSIFIED: ' + (views[v] || v.toUpperCase());
       if (badgeEl) badgeEl.textContent = '🔒 VAULT PASS REQUIRED';
       if (btnEl) {
-        btnEl.textContent = 'Get the Vault Pass — ₹499 →';
+        btnEl.textContent = 'Get the Vault Pass — ₹699/mo →';
         btnEl.href = 'signup.html';
       }
-      if (descEl) descEl.textContent = (views[v] || v) + ' is part of the Vault Pass: every guide, the full cheat vault and the Discord crew for 30 days.';
+      if (descEl) descEl.textContent = (views[v] || v) + ' is part of the Vault Pass: every guide, the full cheat vault and the Discord crew for ₹699 a month.';
       return;
     }
   }

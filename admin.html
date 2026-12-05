@@ -335,7 +335,7 @@
     </div>
     <!-- UPI PAYMENTS TO CONFIRM -->
     <div class="table-card" id="section-upi" style="display:none">
-      <p style="color:var(--muted);font-size:.85rem;padding:1rem 1rem 0">Check each UTR against your bank or UPI app (₹499 received, matching transaction ID) before approving. Approving activates the buyer's Vault Pass and emails them.</p>
+      <p style="color:var(--muted);font-size:.85rem;padding:1rem 1rem 0">Check each UTR against your bank or UPI app (₹699 received, matching transaction ID) before approving. Approving activates the buyer's Vault Pass and emails them.</p>
       <table>
         <thead>
           <tr>
@@ -703,7 +703,7 @@
     async function decideUpi(utr, approve) {
       const c = upiClaims.find(x => x.utr === utr);
       const msg = approve
-        ? `Approve UTR ${utr} for ${c ? c.email : ''}? Only approve after you've seen ₹499 with this UTR in your bank/UPI app.`
+        ? `Approve UTR ${utr} for ${c ? c.email : ''}? Only approve after you've seen ₹699 with this UTR in your bank/UPI app.`
         : `Reject UTR ${utr}? The buyer will not get access.`;
       if (!confirm(msg)) return;
       const res = await fetch(`${API_BASE}/api/admin/upi-decide`, {

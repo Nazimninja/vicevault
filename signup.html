@@ -318,18 +318,18 @@ nav{position:fixed;top:0;left:0;right:0;z-index:500;display:flex;align-items:cen
   <div id="step1" class="tier-section">
     <div class="section-eye">Step 1 of 3</div>
     <h1 class="section-title">Your Vault Pass</h1>
-    <p class="section-sub">Every guide is checked against at least two released-game sources. One-time payment, no auto-renewal.</p>
+    <p class="section-sub">Every guide is checked against at least two released-game sources. ₹699 a month. Cards renew automatically; UPI is paid month by month. Cancel anytime.</p>
 
     <div class="tier-grid" style="grid-template-columns:minmax(0,440px);justify-content:center">
       <!-- VAULT PASS — the only plan (stored as tier "pro") -->
-      <div class="tier-card selected border-beam-container" id="tc-499" onclick="selectTier(499,'Vault Pass')">
+      <div class="tier-card selected border-beam-container" id="tc-699" onclick="selectTier(699,'Vault Pass')">
         <div class="border-beam-line"></div>
         <div class="tier-popular">Everything unlocked</div>
         <div class="tier-check" style="opacity:1;transform:scale(1)">✓</div>
         <div class="tier-name">Vault Pass</div>
         <div class="tier-tagline">One plan. Every guide, every cheat.</div>
-        <div class="tier-price"><span class="tier-cur">₹</span><span class="tier-num">499</span></div>
-        <div class="tier-per">30 days of access · no auto-renewal</div>
+        <div class="tier-price"><span class="tier-cur">₹</span><span class="tier-num">699</span></div>
+        <div class="tier-per">per month · cancel anytime</div>
         <ul class="tier-feats">
           <li>Every guide in the vault, plus each new one as it's published</li>
           <li>Beginner, early money, wanted level &amp; heat and story structure guides</li>
@@ -343,11 +343,11 @@ nav{position:fixed;top:0;left:0;right:0;z-index:500;display:flex;align-items:cen
 
     <div data-vv-founders></div>
 
-    <button class="tier-continue" id="tierContinue" onclick="handleTierContinue()">Continue — Vault Pass ₹499 for 30 days →</button>
+    <button class="tier-continue" id="tierContinue" onclick="handleTierContinue()">Continue — Vault Pass ₹699/month →</button>
 
     <div class="trust-bar">
       <div class="trust-item">🔒 Secure checkout</div>
-      <div class="trust-item">↩ No auto-renewal</div>
+      <div class="trust-item">↩ Cancel anytime</div>
       <div class="trust-item">⚡ Instant access</div>
       <div class="trust-item">📱 UPI &amp; 🌍 cards worldwide</div>
     </div>
@@ -416,13 +416,13 @@ nav{position:fixed;top:0;left:0;right:0;z-index:500;display:flex;align-items:cen
   <div id="step3" class="pay-section" style="display:none">
     <div class="section-eye">Step 3 of 3</div>
     <h2 class="section-title" style="font-size:2rem">Complete payment</h2>
-    <p class="section-sub" style="margin-bottom:1.5rem">One-time payment. Your access starts the moment payment is confirmed. Nothing renews automatically.</p>
+    <p class="section-sub" style="margin-bottom:1.5rem">Your access starts the moment payment is confirmed. Card payments renew every month until you cancel. UPI covers 30 days at a time, and we email you before it ends.</p>
 
     <!-- ORDER SUMMARY -->
     <div class="order-summary">
       <div class="os-title">Order summary</div>
-      <div class="os-row"><span class="os-label" id="os-tier-name">Vault Pass — 30 days</span><span class="os-val" id="os-price">₹499</span></div>
-      <div class="os-row"><span class="os-label" style="font-weight:800">Total due today</span><span class="os-total-val" id="os-total">₹499</span></div>
+      <div class="os-row"><span class="os-label" id="os-tier-name">Vault Pass — monthly</span><span class="os-val" id="os-price">₹699</span></div>
+      <div class="os-row"><span class="os-label" style="font-weight:800">Total due today</span><span class="os-total-val" id="os-total">₹699</span></div>
     </div>
 
     <!-- HOW TO PAY -->
@@ -434,7 +434,7 @@ nav{position:fixed;top:0;left:0;right:0;z-index:500;display:flex;align-items:cen
     <!-- UPI -->
     <div id="payUpi">
       <button class="pay-btn" id="upiStartBtn" onclick="startUpi()">
-        <span>Pay <span id="pay-amount-label">₹499</span> by UPI</span>
+        <span>Pay <span id="pay-amount-label">₹699</span> by UPI for 30 days</span>
       </button>
       <div id="upiBox" style="display:none">
         <div class="upi-grid">
@@ -442,7 +442,7 @@ nav{position:fixed;top:0;left:0;right:0;z-index:500;display:flex;align-items:cen
           <div class="upi-steps">
             <p><strong>1.</strong> Scan the QR in any UPI app (GPay, PhonePe, Paytm…) or <a id="upiAppLink" href="#">open your UPI app</a>.</p>
             <p style="margin-top:.4rem">Or pay to UPI ID <code id="upiVpa">…</code> <button type="button" class="upi-copy" onclick="copyUpi()">Copy</button></p>
-            <p style="margin-top:.4rem">Amount: <strong>₹<span id="upiAmt">499</span></strong> · Note: <code id="upiNote">…</code></p>
+            <p style="margin-top:.4rem">Amount: <strong>₹<span id="upiAmt">699</span></strong> · Note: <code id="upiNote">…</code></p>
             <p style="margin-top:.8rem"><strong>2.</strong> After paying, enter the 12-digit <strong>UPI transaction ID (UTR)</strong> from the payment details in your app.</p>
           </div>
         </div>
@@ -455,14 +455,14 @@ nav{position:fixed;top:0;left:0;right:0;z-index:500;display:flex;align-items:cen
 
     <!-- CARD (GUMROAD) -->
     <div id="payCard" style="display:none">
-      <p style="font-size:.78rem;color:var(--muted);margin:0 0 1rem">🌍 Debit and credit cards from any country, plus PayPal. ₹499 is roughly US$6; the checkout shows the exact amount in your currency. Your payment is processed by Gumroad, which may appear on your statement.</p>
+      <p style="font-size:.78rem;color:var(--muted);margin:0 0 1rem">🌍 Debit and credit cards from any country, plus PayPal. ₹699 a month is roughly US$8; the checkout shows the exact amount in your currency. It renews monthly until you cancel, which you can do anytime from your Gumroad receipt. Your payment is processed by Gumroad, which may appear on your statement.</p>
       <div class="secure-note"><span class="lock">🔒</span>Secure checkout by Gumroad · 256-bit SSL encryption</div>
       <button class="pay-btn" id="payBtn" onclick="launchRazorpay()">
-        <span id="payBtnText">Pay ₹499 by card — Unlock the Vault</span>
+        <span id="payBtnText">Pay ₹699/month by card — Unlock the Vault</span>
       </button>
     </div>
 
-    <p class="pay-terms">By completing this purchase you agree to our <a href="terms.html" target="_blank">Terms of Service</a>, <a href="privacy.html" target="_blank">Privacy Policy</a>, and <a href="disclaimer.html" target="_blank">Disclaimer &amp; DMCA Notice</a>. This is a one-time payment for 30 days of access. It does not auto-renew.</p>
+    <p class="pay-terms">By completing this purchase you agree to our <a href="terms.html" target="_blank">Terms of Service</a>, <a href="privacy.html" target="_blank">Privacy Policy</a>, and <a href="disclaimer.html" target="_blank">Disclaimer &amp; DMCA Notice</a>. Card payments renew every month at ₹699 until you cancel; cancel anytime with the link in your Gumroad receipt and you keep access until the end of the month you paid for. UPI payments cover 30 days and never renew on their own.</p>
     <div style="background:rgba(0,112,243,0.06);border:1px solid rgba(0,112,243,0.2);border-radius:4px;padding:.8rem 1rem;margin-top:1rem;text-align:left;font-size:.72rem;color:var(--muted);line-height:1.5">
       <strong style="color:var(--white);font-family:'Barlow Condensed',sans-serif;letter-spacing:.08em;text-transform:uppercase">Independent Service Notice:</strong> Vice Vault is an independent fan community providing editorial walkthroughs and research tools. Subscriptions do NOT include video game software copies or in-game currency. Not affiliated with Rockstar Games or Take-Two Interactive.
     </div>
@@ -499,9 +499,9 @@ nav{position:fixed;top:0;left:0;right:0;z-index:500;display:flex;align-items:cen
 
 <script src="vv-global.js"></script>
 <script>
-let selectedTier={price:499,name:'Vault Pass'};
-// One product: the ₹499 Vault Pass (worker.js VAULT_PASS_PRICE_PAISE), 30 days of access
-const TIER_PERIOD = { 499: '30 days' };
+let selectedTier={price:699,name:'Vault Pass'};
+// One product: the ₹699/month Vault Pass (worker.js VAULT_PASS_PRICE_PAISE)
+const TIER_PERIOD = { 699: 'month' };
 
 function selectTier(price,name){
   selectedTier={price,name};
@@ -511,8 +511,8 @@ function selectTier(price,name){
     if (chk) { chk.style.opacity='0'; chk.style.transform='scale(.5)'; }
   });
 
-  // One product: every selection (including old ₹299/₹999 links) becomes the ₹499 Vault Pass
-  price = 499; name = 'Vault Pass'; selectedTier = {price, name};
+  // One product: every selection (including old ₹299/₹999 links) becomes the ₹699 Vault Pass
+  price = 699; name = 'Vault Pass'; selectedTier = {price, name};
   const card=document.getElementById('tc-' + price);
   if (card) {
     card.classList.add('selected');
@@ -523,14 +523,14 @@ function selectTier(price,name){
 
   const btn=document.getElementById('tierContinue');
   if (btn) {
-    btn.textContent=`Continue with ${name} — ₹${price} for ${period} →`;
+    btn.textContent=`Continue with ${name} — ₹${price}/${period} →`;
   }
   const badge = document.getElementById('selectedTierBadge');
   if (badge) badge.textContent=name;
 
   // update order summary
   const tierNameEl = document.getElementById('os-tier-name');
-  if (tierNameEl) tierNameEl.textContent=name+' — '+period;
+  if (tierNameEl) tierNameEl.textContent=name+' — monthly';
   const osPriceEl = document.getElementById('os-price');
   if (osPriceEl) osPriceEl.textContent='₹'+price;
   const osTotalEl = document.getElementById('os-total');
@@ -864,7 +864,7 @@ async function handleLoginClick() {
         window.location.href = 'dashboard.html';
       } else {
         alert("Account found but subscription is inactive. Redirecting to payment step...");
-        let price = 499, name = 'Vault Pro';
+        let price = 699, name = 'Vault Pro';
         if (res.user.tier === 'soldier') { price = 299; name = 'Soldier'; }
         else if (res.user.tier === 'elite') { price = 999; name = 'Elite Crew'; }
         selectTier(price, name);
@@ -1033,7 +1033,7 @@ if (lnameParam) {
 }
 
 // One product: old tier links (?tier=299 / 999 / soldier / elite) all land on the Vault Pass
-let initialTierPrice = 499;
+let initialTierPrice = 699;
 let initialTierName = 'Vault Pass';
 
 selectTier(initialTierPrice, initialTierName);

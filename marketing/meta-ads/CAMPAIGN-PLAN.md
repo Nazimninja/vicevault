@@ -1,17 +1,17 @@
 # Vice Vault — Meta Ads plan (budget under ₹300/day)
 
-**Product:** Vault Pass — ₹499 for 30 days, one-time payment, no auto-renewal.
+**Product:** Vault Pass — ₹699 a month. Cards renew monthly through Gumroad until cancelled; UPI is paid month by month. You keep about ₹480 per card payment after Gumroad and PayPal fees, and the full ₹699 per UPI payment.
 **Market:** India · INR · English · ages 18–34 suggested (Advantage+ treats this as a hint).
 
 ---
 
 ## 1. The strategy in one paragraph
 
-At under ₹300/day, Meta will see too few ₹499 purchases to learn who buys. So we don't ask it to find buyers yet. We ask it to find **email signups** (the free "cheat sheet by email" box), which are cheap and frequent enough for Meta to learn from. Each signup gets the cheat sheet immediately, beginner tips 2 days later, and the ₹499 Vault Pass offer 5 days later, all automatic. Emails do the selling for free. Once there are enough site visitors and sales, a small retargeting campaign sells the pass directly. Every sale (≈ ₹414 net) goes back into the budget.
+At under ₹300/day, Meta will see too few ₹699 purchases to learn who buys. So we don't ask it to find buyers yet. We ask it to find **email signups** (the free "cheat sheet by email" box), which are cheap and frequent enough for Meta to learn from. Each signup gets the cheat sheet immediately, beginner tips 2 days later, and the ₹499 Vault Pass offer 5 days later, all automatic. Emails do the selling for free. Once there are enough site visitors and sales, a small retargeting campaign sells the pass directly. Every sale (≈ ₹414 net) goes back into the budget.
 
 ```
 Ad (cheats / cash creative) → free page with lead box → email signup ("Lead")
-      → cheat sheet now → tips on day 2 → ₹499 offer on day 5 → Purchase
+      → cheat sheet now → tips on day 2 → ₹699/month offer on day 5 → Purchase
 Site visitors (30 days) → retargeting ad (offer creative) → /preorder → Purchase
 ```
 
@@ -19,7 +19,7 @@ Site visitors (30 days) → retargeting ad (offer creative) → /preorder → Pu
 
 | | Value |
 |---|---|
-| Price | ₹499 (includes 18% GST) |
+| Price | ₹699 a month |
 | Net per sale after GST and ~2% Razorpay | **≈ ₹414** |
 | Break-even cost per sale | **₹414** |
 | Break-even cost per lead | **₹414 × (your lead→sale rate)** |
@@ -35,7 +35,7 @@ Example: if 4 in every 100 signups end up buying, a lead is worth ₹414 × 0.04
 - [ ] `npx wrangler deploy`, then commit + push (Pages redeploys the site)
 - [ ] Test: Events Manager → Test events → `npx wrangler secret put META_TEST_EVENT_CODE` → sign up with your own email in the cheat-sheet box (expect **Lead**, browser + server) and make one ₹499 purchase (expect **Purchase**) → `npx wrangler secret delete META_TEST_EVENT_CODE`
 - [ ] Check your inbox: cheat-sheet email arrived, unsubscribe link works
-- [ ] Domain `linkwa.in` verified in Business Settings → Brand safety → Domains
+- [ ] Domain `vicevault.live` verified in Business Settings → Brand safety → Domains
 - [ ] Discord: give the **Pro role** access to every member channel (new buyers all get the Pro role); remove or reassign the old #elite-crew / #analyst-direct channels
 
 ## 4. Campaigns
@@ -53,14 +53,14 @@ Example: if 4 in every 100 signups end up buying, a lead is worth ₹414 × 0.04
 - Turn **off** all Advantage+ creative AI options (music, animation, overlays, text improvements, visual touch-ups, "add details/product images")
 - URL parameters: `utm_source=meta&utm_medium=paid&utm_campaign={{campaign.name}}&utm_content={{ad.name}}`
 
-Why not Sales from day 1: Meta needs roughly 50 conversions a week per ad set to optimise well. At ₹250/day that's impossible with ₹499 purchases, but realistic with free signups.
+Why not Sales from day 1: Meta needs roughly 50 conversions a week per ad set to optimise well. At ₹250/day that's impossible with ₹699 purchases, but realistic with free signups.
 
 ### Phase 2 — when the site has 1,000+ visitors in 30 days *or* 3+ sales: add retargeting, ₹50–80/day
 
 **`VV | Sales | Retarget`**
 - Objective **Sales** · Event **Purchase** · ₹50–80/day (taken from the reinvested sales, total still under ₹300/day at first)
 - Audience: Custom audience **website visitors last 30 days**, **exclude** Purchase last 30 days
-- Ad: `offer-retarget` → `/preorder` · creatives `vv-offer-4x5` + `vv-offer-9x16` (shows ₹499 Vault Pass)
+- Ad: `offer-retarget` → `/preorder` · creatives `vv-offer-4x5` + `vv-offer-9x16` (shows ₹699/month Vault Pass)
 
 ### Phase 3 — when you have ~20+ purchases total and cost per sale < ₹414
 Switch the Leads campaign's event to **Purchase** (or duplicate it as Sales) and move most budget there; keep Leads running small for list growth.
@@ -74,9 +74,9 @@ Switch the Leads campaign's event to **Purchase** (or duplicate it as Sales) and
 > Lost all your cash after getting busted? Carried cash is gone when you die or get arrested. Get our free GTA 6 cheat sheet and the beginner tips that save your money, straight to your inbox.
 
 **Primary text — offer-retarget**
-> Every sourced GTA 6 guide, all 61 cheats with unlock challenges, the verified locations board and the Discord crew. One Vault Pass, ₹499 for 30 days. No auto-renewal.
+> Every sourced GTA 6 guide, all 61 cheats with unlock challenges, the verified locations board and the Discord crew. One Vault Pass, ₹699 a month. Cancel anytime.
 
-**Headlines:** Free GTA 6 cheat sheet · All 18 known cheat codes · Stop losing your cash in GTA 6 · Every guide for ₹499 · Fact-checked GTA 6 guides
+**Headlines:** Free GTA 6 cheat sheet · All 18 known cheat codes · Stop losing your cash in GTA 6 · Every guide for ₹699/month · Fact-checked GTA 6 guides
 **Description:** Fan-made guide · Not affiliated with Rockstar Games
 **Buttons:** Lead ads: *Learn more* or *Sign up* · Retargeting: *Shop now* or *See details*
 
@@ -92,13 +92,13 @@ Switch the Leads campaign's event to **Purchase** (or duplicate it as Sales) and
 
 **Reinvestment rule:** of each ₹414 net sale, put **₹200 back into ads** until daily budget reaches ₹500, keep the rest. Stop raising the budget if cost per sale goes above ₹414 for 3 days in a row; fix the funnel first (more guides, better landing page) rather than spending more.
 
-**Stop-loss:** if after ₹3,500 spent (about 2 weeks) there are 0 sales, pause and fix the product before spending more. The usual causes: too few guides for ₹499, or the email offer not reaching inboxes (check Resend logs).
+**Stop-loss:** if after ₹3,500 spent (about 2 weeks) there are 0 sales, pause and fix the product before spending more. The usual causes: too few guides for ₹699, or the email offer not reaching inboxes (check Resend logs).
 
 ## 7. Free channels (do these the same week — they cost nothing)
 
 - Post each creative on the Vice Vault Facebook Page and Instagram; share the cheat-codes page in GTA groups where self-promotion is allowed.
 - Discord: pin the cheat-codes link and the cheat-sheet signup in your server.
-- Publish 2–3 more sourced guides a week. More guides = more reasons to pay ₹499, more Google traffic, more AdSense.
+- Publish 2–3 more sourced guides a week. More guides = more reasons to pay ₹699, more Google traffic, more AdSense.
 
 ## 8. Limits to watch
 
@@ -112,5 +112,5 @@ Switch the Leads campaign's event to **Purchase** (or duplicate it as Sales) and
 |---|---|
 | `vv-cheats-4x5.png` / `-9x16.png` | Lead ad: cheats hook |
 | `vv-cash-4x5.png` / `-9x16.png` | Lead ad: beginner pain point |
-| `vv-offer-4x5.png` / `-9x16.png` | Retargeting: ₹499 Vault Pass |
+| `vv-offer-4x5.png` / `-9x16.png` | Retargeting: ₹699/month Vault Pass |
 | `creatives.html` | Source for all creatives (edit, then re-render with headless Edge) |

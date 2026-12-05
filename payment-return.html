@@ -75,7 +75,7 @@ a{color:var(--white)}
     var tracked = false;
     try { tracked = !!sessionStorage.getItem(key); } catch (e) {}
     if (!tracked && paymentId && window.VV && window.VV.track) {
-      window.VV.track('Purchase', { value: 499, currency: 'INR', content_name: 'pro', content_ids: ['pro'], content_type: 'product', num_items: 1 }, paymentId);
+      window.VV.track('Purchase', { value: 699, currency: 'INR', content_name: 'pro', content_ids: ['pro'], content_type: 'product', num_items: 1 }, paymentId);
       try { sessionStorage.setItem(key, '1'); } catch (e) {}
     }
     show('You\'re in!', 'Your Vault Pass is active. Taking you to your dashboard…', '', true);

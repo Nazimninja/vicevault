@@ -260,7 +260,7 @@ async function sendNurtureEmail(email, step, env) {
   const unsub = await unsubscribeUrl(email, env);
   const subject = step === 1
     ? 'The GTA 6 mistake that costs new players all their cash'
-    : 'Every Vice Vault guide for ₹499 this month';
+    : `Every Vice Vault guide for ₹${VAULT_PASS_PRICE_INR} a month`;
   const html = step === 1 ? nurtureTipsHTML(unsub) : nurtureOfferHTML(unsub);
   return sendEmail({
     to: email, subject, html,
@@ -324,8 +324,9 @@ function isAdminEmail(email, env) {
 }
 
 // Paid access is decided by the paid-until date, never by the `subscribed` flag alone.
-// Plans don't auto-renew: after the paid period ends the member keeps access for a
-// 7-day grace period to renew, then it ends. `subscribed` only means "has not cancelled".
+// Card members (Gumroad membership) renew automatically each month; UPI members pay again
+// each month after a reminder email. After the paid period ends the member keeps access for
+// a 7-day grace period, then it ends. `subscribed` only means "has not cancelled".
 const GRACE_DAYS = 7;
 
 function hasActiveAccess(user) {
@@ -486,6 +487,7 @@ export default {
   async scheduled(event, env, ctx) {
     ctx.waitUntil(syncDiscordRoles(env));
     ctx.waitUntil(runNurture(env));
+    ctx.waitUntil(runRenewalReminders(env));
     ctx.waitUntil(getFounderRoleId(env)); // makes sure the Founding Member role exists (no-op once created)
   }
 };
@@ -746,7 +748,7 @@ async function sendWelcomeEmail(email, details, env, type) {
 
   // Waitlist and newsletter signups both get the cheat sheet; purchases get the receipt-style welcome
   const unsub = isPremium ? null : await unsubscribeUrl(email, env);
-  const html = isPremium ? premiumEmailHTML(details) : cheatSheetEmailHTML(unsub);
+  const html = isPremium ? premiumEmailHTML(details && details.tier, details && details.autoRenew) : cheatSheetEmailHTML(unsub);
   const extraHeaders = unsub ? { 'List-Unsubscribe': `<${unsub}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } : undefined;
 
   return sendEmail({ to: email, subject, html, ...(extraHeaders ? { headers: extraHeaders } : {}) }, env);
@@ -827,8 +829,8 @@ function nurtureTipsHTML(unsubUrl) {
 
 function nurtureOfferHTML(unsubUrl) {
   return emailLayout(`
-  <h1 style="font-size:22px;margin:0 0 8px">Every Vice Vault guide for ₹499</h1>
-  <p style="font-size:14px;color:#b9b6c8;line-height:1.6;margin:0 0 16px">One Vault Pass, 30 days, everything unlocked.</p>
+  <h1 style="font-size:22px;margin:0 0 8px">Every Vice Vault guide for ₹${VAULT_PASS_PRICE_INR} a month</h1>
+  <p style="font-size:14px;color:#b9b6c8;line-height:1.6;margin:0 0 16px">One Vault Pass, everything unlocked, cancel anytime.</p>
   <div style="background:#0f0d1c;border:1px solid #26233a;border-radius:10px;padding:16px 18px;font-size:14px;color:#ede8df;line-height:1.8">
     ✓ Every guide in the vault, plus each new one as it's published<br>
     ✓ Early money, wanted level &amp; heat and story structure guides<br>
@@ -836,15 +838,21 @@ function nurtureOfferHTML(unsubUrl) {
     ✓ Tell us which topics to cover next<br>
     ✓ Discord crew channel
   </div>
-  <p style="font-size:14px;color:#b9b6c8;line-height:1.6;margin:16px 0">Every fact is checked against at least two released-game sources before we publish it. One payment for 30 days, and it never auto-renews.</p>
-  <p style="text-align:center;margin:22px 0"><a href="https://vicevault.live/signup?utm_source=email&utm_medium=nurture&utm_campaign=vault-pass-offer" style="${EMAIL_BTN}">Get the Vault Pass — ₹499</a></p>
+  <p style="font-size:14px;color:#b9b6c8;line-height:1.6;margin:16px 0">Every fact is checked against at least two released-game sources before we publish it. Pay by card and it renews monthly until you cancel, or pay by UPI each month. Cancel anytime.</p>
+  <p style="text-align:center;margin:22px 0"><a href="https://vicevault.live/signup?utm_source=email&utm_medium=nurture&utm_campaign=vault-pass-offer" style="${EMAIL_BTN}">Get the Vault Pass — ₹${VAULT_PASS_PRICE_INR}/month</a></p>
   <p style="font-size:13px;color:#9a97ab;line-height:1.6;margin:0">Want to see everything first? <a href="https://vicevault.live/preorder?utm_source=email&utm_medium=nurture&utm_campaign=vault-pass-offer" style="color:#ff3d9a">See what's inside</a>.</p>`,
     unsubUrl, "You're getting this because you asked for the Vice Vault cheat sheet. This is the last offer email in the series.");
 }
 
-function premiumEmailHTML(tier) {
+function premiumEmailHTML(tier, autoRenew) {
   const tierName = 'Vault Pass';
-  const priceLabel = '₹499 · 30 days of access';
+  const priceLabel = `₹${VAULT_PASS_PRICE_INR} a month`;
+  const renewLine = autoRenew
+    ? 'renews monthly by card'
+    : 'pay again each month by UPI';
+  const renewNote = autoRenew
+    ? 'Your card renews automatically each month. Cancel anytime with the "Manage membership" link in your Gumroad receipt; you keep access until the end of the month you paid for.'
+    : "Your pass lasts 30 days. We'll email you a few days before it ends so you can pay for the next month by UPI. Nothing is charged automatically.";
   const badgeColor = tier === 'elite' ? '#00a3ff' : (tier === 'soldier' ? '#7a788a' : '#0070f3');
 
   return `
@@ -862,7 +870,7 @@ function premiumEmailHTML(tier) {
     <div style="background-color:#0d0d18;border:1px solid rgba(255,255,255,0.05);border-radius:4px;padding:18px;margin-bottom:30px;text-align:center">
       <div style="font-size:10px;font-weight:800;letter-spacing:2px;color:#7a788a;text-transform:uppercase;margin-bottom:5px">Active Plan</div>
       <div style="font-size:18px;font-weight:800;color:${badgeColor};text-transform:uppercase;margin-bottom:3px">${tierName}</div>
-      <div style="font-size:12px;color:#7a788a">${priceLabel} · no auto-renewal</div>
+      <div style="font-size:12px;color:#7a788a">${priceLabel} · ${renewLine}</div>
     </div>
     <h2 style="font-size:13px;font-weight:800;color:#ffffff;margin:0 0 15px 0;text-transform:uppercase;letter-spacing:1px;text-align:left;border-bottom:1px solid rgba(255,255,255,0.05);padding-bottom:8px">Next Steps</h2>
     <div style="text-align:left;margin-bottom:20px">
@@ -875,7 +883,7 @@ function premiumEmailHTML(tier) {
     </div>
     <a href="https://vicevault.live/dashboard.html" style="display:inline-block;background-color:#0070f3;color:#030308;font-size:13px;font-weight:800;letter-spacing:1.5px;text-transform:uppercase;padding:14px 35px;border-radius:2px;text-decoration:none;margin-bottom:30px">Go to Dashboard →</a>
     <div style="font-size:11px;color:#7a788a;border-top:1px solid rgba(255,255,255,0.05);padding-top:20px;line-height:1.6;text-align:center">
-      Got questions? Hit us up at ${SUPPORT_EMAIL}. Plans don't auto-renew: your access runs for the period you paid for, and we'll never charge you again unless you choose to renew.
+      Got questions? Hit us up at ${SUPPORT_EMAIL}. ${renewNote}
     </div>
   </div>
 </body>
@@ -1306,9 +1314,12 @@ async function handleCancelSubscription(request, env) {
       return json({ error: 'User profile not found' }, 400);
     }
     const user = JSON.parse(userStr);
+    if (user.autoRenew) {
+      return json({ error: 'Your card renews through Gumroad. To cancel, use the "Manage membership" link in your Gumroad receipt email. You keep access until the end of the month you paid for.' }, 409);
+    }
 
     // Cancelling never shortens a period the member already paid for: access runs to
-    // subscriptionExpiresAt, then the 7-day grace period, then ends (plans don't auto-renew).
+    // subscriptionExpiresAt, then the 7-day grace period, then ends.
     user.subscribed = false;
     user.cancelledAt = new Date().toISOString();
     if (!user.subscriptionExpiresAt) {
@@ -1407,17 +1418,20 @@ async function syncDiscordRoles(env) {
 }
 
 // ─── VAULT PASS ────────────────────────────────────────────
-// One product: the Vault Pass, ₹499 for 30 days. It is stored as tier "pro" so existing
+// One product: the Vault Pass, ₹699 a month. Cards renew monthly through a Gumroad membership;
+// UPI buyers pay each month by hand after a reminder email. It is stored as tier "pro" so existing
 // access checks and Discord roles keep working. Older soldier/elite members keep what they paid for.
 const VAULT_PASS_TIER = 'pro';
-const VAULT_PASS_PRICE_PAISE = 49900; // ₹499
+const VAULT_PASS_PRICE_PAISE = 69900; // ₹699
+const VAULT_PASS_PRICE_INR = VAULT_PASS_PRICE_PAISE / 100;
 const TIER_ACCESS_DAYS = { soldier: 30, pro: 30, elite: 30 };
 
 // ─── ACTIVATE A PAID PASS (shared by every payment provider) ──
 // Returns the updated user, or null if this payment ID was already used (so webhook retries are safe).
 async function activateVaultPass(env, request, {
   email, paymentId, orderId, tier = VAULT_PASS_TIER, amountPaise = VAULT_PASS_PRICE_PAISE, provider,
-  firstName, lastName, fbp, fbc, sourceUrl, clientIp, clientUa
+  firstName, lastName, fbp, fbc, sourceUrl, clientIp, clientUa,
+  renewal = false, gumroadSubscriptionId = null
 }) {
   const cleanEmail = String(email).toLowerCase().trim();
 
@@ -1445,6 +1459,10 @@ async function activateVaultPass(env, request, {
     subscribed: true,
     subscriptionExpiresAt: new Date(periodStart + accessDays * 86400 * 1000).toISOString(),
     cancelledAt: null,
+    // Card members on a Gumroad membership are charged automatically; a UPI payment means
+    // this month was paid by hand, so the member gets reminder emails again
+    autoRenew: provider === 'gumroad' && !!gumroadSubscriptionId,
+    gumroadSubscriptionId: provider === 'gumroad' ? (gumroadSubscriptionId || null) : (user.gumroadSubscriptionId || null),
     lastPaymentId: paymentId,
     lastOrderId: orderId || null,
     lastPaymentProvider: provider || null,
@@ -1469,8 +1487,19 @@ async function activateVaultPass(env, request, {
     eventId: paymentId, fbp, fbc, sourceUrl, clientIp, clientUa
   });
 
-  // Send purchase welcome email via Resend
-  await sendWelcomeEmail(cleanEmail, tier, env, 'premium');
+  // Welcome email for a new pass, a short receipt for a monthly renewal
+  if (renewal) {
+    await sendEmail({
+      to: cleanEmail,
+      subject: `Your Vault Pass renewed: paid until ${fmtDate(user.subscriptionExpiresAt)}`,
+      html: noticeEmailHTML('Your Vault Pass renewed',
+        `Thanks! Your card was charged ₹${amountPaise / 100} and your Vault Pass is paid until <strong>${fmtDate(user.subscriptionExpiresAt)}</strong>.`,
+        'Open the vault', `${SITE_ORIGIN}/dashboard`,
+        'Cancel anytime with the "Manage membership" link in your Gumroad receipt. You keep access until the end of the month you paid for.')
+    }, env);
+  } else {
+    await sendWelcomeEmail(cleanEmail, { tier, autoRenew: user.autoRenew }, env, 'premium');
+  }
 
   // Send Discord Webhook alert
   if (env.DISCORD_WEBHOOK_URL) {
@@ -1480,7 +1509,7 @@ async function activateVaultPass(env, request, {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           embeds: [{
-            title: '💳 New Payment Received!',
+            title: renewal ? '🔁 Monthly renewal received' : '💳 New Payment Received!',
             color: 3329330, // Green
             fields: [
               { name: 'Email', value: cleanEmail, inline: true },
@@ -1506,6 +1535,7 @@ async function activateVaultPass(env, request, {
 // The product must have "Generate a unique license key per sale" turned on: every ping is
 // checked against Gumroad's license API, so a forged ping cannot unlock anything.
 const SITE_ORIGIN = 'https://vicevault.live';
+const RENEWAL_EARLY_DAYS = 10;
 
 function bytesToHex(bytes) {
   return Array.from(bytes).map(b => b.toString(16).padStart(2, '0')).join('');
@@ -1570,8 +1600,19 @@ async function handleGumroadPing(request, env) {
     });
     const data = await res.json().catch(() => ({}));
     const p = data.purchase || {};
-    if (!res.ok || !data.success || p.sale_id !== saleId) {
+    if (!res.ok || !data.success) {
       return json({ received: true, ignored: 'not verified' });
+    }
+    // The license API returns the membership's first sale. A later monthly charge has a new
+    // sale ID but the same license key and subscription ID.
+    const pingSubId = String(form.get('subscription_id') || '');
+    const isFirstSale = p.sale_id === saleId;
+    const isRenewal = !isFirstSale && !!p.subscription_id && (!pingSubId || pingSubId === p.subscription_id);
+    if (!isFirstSale && !isRenewal) {
+      return json({ received: true, ignored: 'not verified' });
+    }
+    if (isRenewal && (p.subscription_cancelled_at || p.subscription_failed_at || p.subscription_ended_at)) {
+      return json({ received: true, ignored: 'membership not active' });
     }
     if (p.refunded || p.chargebacked || p.disputed) {
       return json({ received: true, ignored: 'refunded' });
@@ -1580,21 +1621,111 @@ async function handleGumroadPing(request, env) {
       return json({ received: true, ignored: 'test purchase' });
     }
 
-    const recStr = ref && /^[0-9a-f]{24}$/.test(ref) ? await env.VICE_VAULT_KV.get(`gref:${ref}`) : null;
+    // Which Vice Vault account: the checkout reference on the first sale, then the stored link
+    // from license key to account for every renewal
+    const licKey = `glicense:${await sha256Hex(licenseKey)}`;
+    const recStr = isFirstSale && ref && /^[0-9a-f]{24}$/.test(ref) ? await env.VICE_VAULT_KV.get(`gref:${ref}`) : null;
     const rec = recStr ? JSON.parse(recStr) : {};
-    const email = String(rec.email || p.email || '').toLowerCase().trim();
+    const linked = isRenewal ? await env.VICE_VAULT_KV.get(licKey) : null;
+    const email = String(linked || rec.email || p.email || '').toLowerCase().trim();
     if (!isValidEmail(email)) return json({ received: true, ignored: 'no email' });
+    if (isFirstSale) await env.VICE_VAULT_KV.put(licKey, email);
+
+    if (isRenewal) {
+      // A real monthly charge arrives around the end of the paid period. Refuse anything much
+      // earlier, so a replayed or forged ping can't stack extra months.
+      const u = JSON.parse(await env.VICE_VAULT_KV.get(`user:${email}`) || '{}');
+      const end = u.subscriptionExpiresAt ? new Date(u.subscriptionExpiresAt).getTime() : 0;
+      if (end - Date.now() > RENEWAL_EARLY_DAYS * 86400 * 1000) {
+        return json({ received: true, ignored: 'renewal too early' });
+      }
+    }
 
     await activateVaultPass(env, request, {
-      email, paymentId: `gr_${saleId}`, orderId: ref || null, provider: 'gumroad',
+      email, paymentId: `gr_${saleId}`, orderId: isFirstSale ? (ref || null) : null, provider: 'gumroad',
       firstName: rec.firstName, lastName: rec.lastName, fbp: rec.fbp, fbc: rec.fbc,
-      sourceUrl: rec.sourceUrl, clientIp: rec.clientIp ?? null, clientUa: rec.clientUa ?? null
+      sourceUrl: rec.sourceUrl, clientIp: rec.clientIp ?? null, clientUa: rec.clientUa ?? null,
+      renewal: isRenewal, gumroadSubscriptionId: p.subscription_id || pingSubId || null
     });
     return json({ received: true });
   } catch (e) {
     console.error('Gumroad ping error', e);
     return json({ error: e.message }, 500); // non-2xx makes Gumroad retry
   }
+}
+
+// ─── RENEWAL REMINDERS (hourly cron) ───────────────────────
+// UPI members (and anyone not on an automatic card membership) get one email 3 days before
+// their paid period ends. Everyone whose pass ran out without a renewal gets one email 2 days
+// after the end date, while the 7-day grace period still lets them renew. Each email is sent
+// once per paid period (remembered by its end date).
+const REMIND_BEFORE_DAYS = 3;
+const ENDED_NOTICE_AFTER_DAYS = 2;
+
+function fmtDate(iso) {
+  return new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' });
+}
+
+function noticeEmailHTML(title, bodyHtml, btnText, btnUrl, footHtml) {
+  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>
+<body style="margin:0;padding:0;background:#07060d;font-family:Arial,Helvetica,sans-serif;color:#ede8df">
+<div style="max-width:560px;margin:0 auto;padding:32px 18px">
+  <div style="font-size:24px;font-weight:900;letter-spacing:3px;margin-bottom:24px;font-family:Impact,Arial,sans-serif"><span style="color:#ede8df">VICE</span> <span style="color:#ff3d9a">VAULT</span></div>
+  <h1 style="font-size:22px;margin:0 0 12px">${title}</h1>
+  <p style="font-size:15px;color:#b9b6c8;line-height:1.6;margin:0 0 20px">${bodyHtml}</p>
+  <p style="text-align:center;margin:22px 0"><a href="${btnUrl}" style="${EMAIL_BTN}">${btnText}</a></p>
+  <p style="font-size:13px;color:#9a97ab;line-height:1.6;margin:0">${footHtml}</p>
+  <div style="font-size:11px;color:#6b6880;text-align:center;line-height:1.7;margin-top:28px;border-top:1px solid #1d1b2b;padding-top:16px">
+    Fan-made guide. Not affiliated with Rockstar Games or Take-Two Interactive.<br>Questions? Reply to this email or write to ${SUPPORT_EMAIL}.
+  </div>
+</div></body></html>`;
+}
+
+async function runRenewalReminders(env) {
+  if (!env.RESEND_API_KEY) return;
+  const now = Date.now();
+  let cursor;
+  do {
+    const page = await env.VICE_VAULT_KV.list({ prefix: 'user:', cursor });
+    for (const k of page.keys) {
+      const str = await env.VICE_VAULT_KV.get(k.name);
+      if (!str) continue;
+      const u = JSON.parse(str);
+      if (!u.email || !u.subscriptionExpiresAt || !u.lastPaymentId || u.cancelledAt) continue;
+      const end = new Date(u.subscriptionExpiresAt).getTime();
+      if (isNaN(end)) continue;
+      const renewUrl = `${SITE_ORIGIN}/signup?utm_source=email&utm_medium=lifecycle&utm_campaign=renewal`;
+
+      if (!u.autoRenew && end > now && end - now <= REMIND_BEFORE_DAYS * 86400 * 1000 && u.reminderSentFor !== u.subscriptionExpiresAt) {
+        const ok = await sendEmail({
+          to: u.email,
+          subject: `Your Vault Pass ends on ${fmtDate(u.subscriptionExpiresAt)}`,
+          html: noticeEmailHTML('Your Vault Pass ends soon',
+            `Your Vault Pass is paid until <strong>${fmtDate(u.subscriptionExpiresAt)}</strong>. To keep your guides, the cheat vault and your Discord role, pay ₹${VAULT_PASS_PRICE_INR} for the next month. Paying early adds the month on top of the days you have left.`,
+            `Renew for ₹${VAULT_PASS_PRICE_INR}`, renewUrl,
+            'Nothing is charged automatically. If you don\'t renew, you keep access for 7 more days after the end date, then it stops.')
+        }, env);
+        if (ok) await env.VICE_VAULT_KV.put(k.name, JSON.stringify({ ...u, reminderSentFor: u.subscriptionExpiresAt }));
+        continue;
+      }
+
+      const graceEnd = end + GRACE_DAYS * 86400 * 1000;
+      if (now >= end + ENDED_NOTICE_AFTER_DAYS * 86400 * 1000 && now < graceEnd && u.endedNoticeFor !== u.subscriptionExpiresAt) {
+        const ok = await sendEmail({
+          to: u.email,
+          subject: 'Your Vault Pass has ended',
+          html: noticeEmailHTML('Your Vault Pass has ended',
+            u.autoRenew
+              ? `Your monthly renewal didn't come through, so your Vault Pass ended on <strong>${fmtDate(u.subscriptionExpiresAt)}</strong>. This usually means the card was declined or the membership was cancelled.`
+              : `Your Vault Pass ended on <strong>${fmtDate(u.subscriptionExpiresAt)}</strong>.`,
+            `Renew for ₹${VAULT_PASS_PRICE_INR}`, renewUrl,
+            `You still have access until <strong>${fmtDate(new Date(graceEnd).toISOString())}</strong>. Renew before then to keep your guides and your Discord role.`)
+        }, env);
+        if (ok) await env.VICE_VAULT_KV.put(k.name, JSON.stringify({ ...u, endedNoticeFor: u.subscriptionExpiresAt }));
+      }
+    }
+    cursor = page.list_complete ? undefined : page.cursor;
+  } while (cursor);
 }
 
 // ─── UPI (India; buyer pays our UPI ID, admin approves the UTR) ──
@@ -1780,9 +1911,9 @@ async function handleAdminStats(env) {
 
     const waitlistCount = await realWaitlistCount(env);
 
-    // Monthly revenue from members with active access. New sales are all the ₹499 Vault Pass (tier "pro");
+    // Monthly revenue from members with active access. New sales are all the ₹699 Vault Pass (tier "pro");
     // soldier/elite counts are legacy members from the old three-tier pricing.
-    const mrr = (soldierCount * 299) + (proCount * 499) + (eliteCount * 999);
+    const mrr = (soldierCount * 299) + (proCount * VAULT_PASS_PRICE_INR) + (eliteCount * 999);
 
     return json({
       success: true,

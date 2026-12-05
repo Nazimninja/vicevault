@@ -29,7 +29,7 @@
 
 ### A. Pre-Order & Waitlist Subscription System
 - **Billing Strategy**:
-  - **One product: the Vault Pass, ₹499 for 30 days.** Each payment is a **one-time Razorpay order** (no auto-renewal). The Worker charges `VAULT_PASS_PRICE_PAISE` whatever tier a page sends and stores it as tier `pro`. Renewing early stacks on top of the remaining time. Never describe plans as "recurring" or "auto-renewing" in copy unless real Razorpay Subscriptions are implemented.
+  - **One product: the Vault Pass, ₹699 a month.** Card buyers get a Gumroad monthly membership that renews automatically (each renewal ping is verified against the license key and subscription ID); UPI buyers pay month by month and get reminder emails. The Worker charges `VAULT_PASS_PRICE_PAISE` whatever tier a page sends and stores it as tier `pro`. Each payment adds 30 days, and early payments stack on top of the remaining time. Only describe automatic renewal for card payments; UPI never renews on its own.
   - Legacy Soldier/Elite buyers keep what they paid for; any member with active access sees every dashboard section.
 - **7-Day Grace Period & Paywall**:
   - Access = now ≤ `subscriptionExpiresAt` + 7 days (`hasActiveAccess` in `worker.js`). The `subscribed` flag alone never grants access; cancelling never shortens a paid period.
@@ -40,7 +40,7 @@
 ### B. Membership & Pricing (single plan since 21 Nov 2026)
 | Plan | Price | Access | Features (only what exists) |
 |---|---|---|---|
-| **Vault Pass** | ₹499 | 30 days, no auto-renewal | Every published guide + each new one, full 61-cheat vault, verified Leonida locations board, Discord crew channel (Pro role), guide topic requests. |
+| **Vault Pass** | ₹699 | per month; card renews automatically, UPI paid monthly | Every published guide + each new one, full 61-cheat vault, verified Leonida locations board, Discord crew channel (Pro role), guide topic requests. |
 
 Why one plan: with only a handful of live guides there wasn't enough to split into tiers, and one price keeps ads and checkout simple on a small ad budget. Reconsider tiers once ~15+ guides are published.
 

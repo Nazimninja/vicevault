@@ -58,7 +58,7 @@
   // Meta Pixel / dataset ID from Events Manager (e.g. '123456789012345'). Empty = Pixel off.
   // Also set META_PIXEL_ID in wrangler.toml so the Worker sends the matching server-side Purchase.
   const META_PIXEL_ID = '1647353937424013'; // "Vice Vault" dataset, Social Ninja's business portfolio
-  const TIER_VALUE_INR = { soldier: 299, pro: 499, elite: 999 };
+  const TIER_VALUE_INR = { soldier: 299, pro: 699, elite: 999 };
 
   const PREORDER_DEALS = [
     // One product: the Vault Pass. Must match preorder.html and worker.js (VAULT_PASS_PRICE_PAISE).
@@ -67,7 +67,7 @@
     {
       id: 'pro',
       name: 'Vault Pass',
-      price: 499,
+      price: 699,
       period: 'month',
       badge: '🔑 Everything unlocked',
       color: 'var(--blue)',
@@ -865,7 +865,7 @@ html.lenis, html.lenis body, html.lenis-smooth, html.lenis-scrolling {
           <span class="vvm-deal-price">${d.price}</span>
           ${d.originalPrice ? `<span class="vvm-deal-orig">₹${d.originalPrice}</span>` : ''}
         </div>
-        <div class="vvm-deal-per">per ${d.period} · no auto-renewal</div>
+        <div class="vvm-deal-per">per ${d.period} · cancel anytime</div>
         ${d.note ? `<div class="vvm-deal-note">${d.note}</div>` : ''}
         <ul class="vvm-feats">
           ${d.features.map(f => `<li>${f}</li>`).join('')}
@@ -882,18 +882,18 @@ html.lenis, html.lenis body, html.lenis-smooth, html.lenis-scrolling {
           <button class="vvm-close" onclick="VV.closePreorder()" aria-label="Close">✕</button>
           <div class="vvm-eye"><span class="vvm-eye-dot"></span>GTA 6 is out · sourced guides</div>
           <div class="vvm-title">The Vault Pass</div>
-          <div class="vvm-sub">Every sourced GTA 6 guide, the full cheat vault and the Discord crew. ₹499 for 30 days, one plan, everything included.</div>
+          <div class="vvm-sub">Every sourced GTA 6 guide, the full cheat vault and the Discord crew. ₹699 a month, one plan, everything included.</div>
         </div>
         <div class="vvm-deals">${dealsHTML}</div>
         <div class="vvm-footer" id="vvm-footer-main">
           <div class="vvm-form">
             <input type="email" class="vvm-email" id="vvm-email" placeholder="your@email.com" aria-label="Email address">
             <button class="vvm-submit" id="vvm-submit" onclick="VV.submitPreorder()">
-              Continue — Vault Pass ₹499 →
+              Continue — Vault Pass ₹699/month →
             </button>
           </div>
           <div class="vvm-terms">
-            Access starts as soon as you pay and lasts 30 days. No auto-renewal — you choose whether to renew. <a href="terms.html">Terms</a> · <a href="privacy.html">Privacy</a>
+            Access starts as soon as you pay. Cards renew monthly until you cancel; UPI is paid month by month. <a href="terms.html">Terms</a> · <a href="privacy.html">Privacy</a>
           </div>
         </div>
         <div class="vvm-success" id="vvm-success">
@@ -985,7 +985,7 @@ html.lenis, html.lenis body, html.lenis-smooth, html.lenis-scrolling {
 
           const checkoutLink = document.getElementById('vvm-checkout-link');
           if (checkoutLink) {
-            const tierPrice = selectedDealId === 'soldier' ? '299' : (selectedDealId === 'elite' ? '999' : '499');
+            const tierPrice = selectedDealId === 'soldier' ? '299' : (selectedDealId === 'elite' ? '999' : '699');
             checkoutLink.href = `signup.html?email=${encodeURIComponent(email)}&tier=${tierPrice}`;
           }
         }
@@ -997,7 +997,7 @@ html.lenis, html.lenis body, html.lenis-smooth, html.lenis-scrolling {
           success.classList.add('vvm-shown');
           const checkoutLink = document.getElementById('vvm-checkout-link');
           if (checkoutLink) {
-            const tierPrice = selectedDealId === 'soldier' ? '299' : (selectedDealId === 'elite' ? '999' : '499');
+            const tierPrice = selectedDealId === 'soldier' ? '299' : (selectedDealId === 'elite' ? '999' : '699');
             checkoutLink.href = `signup.html?email=${encodeURIComponent(email)}&tier=${tierPrice}`;
           }
         }
@@ -1931,7 +1931,7 @@ html.lenis, html.lenis body, html.lenis-smooth, html.lenis-scrolling {
   });
 
   // ─── CHECKOUT ──────────────────────────────────────────────
-  // Two ways to pay for the ₹499 Vault Pass:
+  // Two ways to pay for the ₹699/month Vault Pass:
   //  • Card (worldwide): the Worker returns a Gumroad checkout link for this account; Gumroad pings
   //    the Worker after the sale and the pass activates. The buyer comes back to /payment-return.
   //  • UPI (India): the buyer pays our UPI ID and submits the 12-digit UTR; we confirm it by hand.
@@ -1956,7 +1956,7 @@ html.lenis, html.lenis body, html.lenis-smooth, html.lenis-scrolling {
   }
 
   async function initCheckout(tier) {
-    tier = 'pro'; // one product: the ₹499 Vault Pass
+    tier = 'pro'; // one product: the ₹699/month Vault Pass
     const btn = document.getElementById('payBtn') || document.getElementById(`pay-btn-${tier}`);
     const btnText = btn ? btn.innerHTML : '';
     const reset = () => { if (btn) { btn.disabled = false; btn.innerHTML = btnText; } };
