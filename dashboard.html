@@ -27,6 +27,9 @@
 
   if (!isLocalDev && (!user || !user.email)) {
     window.location.replace('signup.html?mode=login');
+  } else if (!isLocalDev && !hasAccess && user.isAdmin && user.adminToken) {
+    // The owner signs in to run the site, not to buy a pass: send them to the admin page
+    window.location.replace('admin.html');
   } else if (!isLocalDev && !hasAccess) {
     window.location.replace(`signup.html?step=3&email=${encodeURIComponent(user.email)}&fname=${encodeURIComponent(user.firstName || '')}&lname=${encodeURIComponent(user.lastName || '')}&tier_id=${user.tier || 'pro'}`);
   } else {

@@ -572,10 +572,18 @@ function goStep(n){
   });
   const currentStepEl = document.getElementById('step'+n);
   if (currentStepEl) currentStepEl.style.display='block';
+  // A buyer who already said "I've paid" should see "we're checking", not a second payment request
+  if (n === 3) showUpiClaimState();
   window.scrollTo({top:0,behavior:'smooth'});
   if (n === 2) {
     setTimeout(renderGoogleButtons, 100);
   }
+}
+
+// The owner's account: after any sign-in, go to the admin page instead of checkout
+function isAdminSession() {
+  try { const u = JSON.parse(localStorage.getItem('vv_user') || '{}'); return !!(u.isAdmin && u.adminToken); }
+  catch (e) { return false; }
 }
 
 function handleTierContinue() {
@@ -864,10 +872,11 @@ async function handleLoginClick() {
     if (nextBtn) { nextBtn.disabled = false; nextBtn.textContent = 'Sign in →'; }
 
     if (res.success) {
-      if (res.user && res.user.subscribed) {
+      if (isAdminSession()) {
+        window.location.href = 'admin.html';
+      } else if (res.user && res.user.subscribed) {
         window.location.href = 'dashboard.html';
       } else {
-        alert("Account found but subscription is inactive. Redirecting to payment step...");
         let price = 699, name = 'Vault Pro';
         if (res.user.tier === 'soldier') { price = 299; name = 'Soldier'; }
         else if (res.user.tier === 'elite') { price = 999; name = 'Elite Crew'; }
@@ -889,7 +898,9 @@ async function handleGoogleCredential(response) {
 
   const res = await VV.loginWithGoogle(token, tierId);
   if (res.success) {
-    if (res.user && res.user.subscribed) {
+    if (isAdminSession()) {
+      window.location.href = 'admin.html';
+    } else if (res.user && res.user.subscribed) {
       window.location.href = 'dashboard.html';
     } else {
       // Pre-fill name and email in step 2 inputs
