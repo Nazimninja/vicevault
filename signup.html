@@ -443,12 +443,12 @@ nav{position:fixed;top:0;left:0;right:0;z-index:500;display:flex;align-items:cen
             <p><strong>1.</strong> Scan the QR in any UPI app (GPay, PhonePe, Paytm…) or <a id="upiAppLink" href="#">open your UPI app</a>.</p>
             <p style="margin-top:.4rem">Or pay to UPI ID <code id="upiVpa">…</code> <button type="button" class="upi-copy" onclick="copyUpi()">Copy</button></p>
             <p style="margin-top:.4rem">Amount: <strong>₹<span id="upiAmt">699</span></strong> · Note: <code id="upiNote">…</code></p>
-            <p style="margin-top:.8rem"><strong>2.</strong> After paying, enter the 12-digit <strong>UPI transaction ID (UTR)</strong> from the payment details in your app.</p>
+            <p style="margin-top:.8rem"><strong>2.</strong> Paste the 12-digit <strong>UPI reference number</strong> below. Find it by opening the payment in your app's history: GPay calls it <em>UPI transaction ID</em>, PhonePe <em>UTR</em>, Paytm <em>UPI Ref No</em>.</p>
           </div>
         </div>
-        <input type="text" inputmode="numeric" maxlength="14" id="upiUtr" class="upi-utr" placeholder="12-digit UTR, e.g. 412345678901" autocomplete="off">
+        <input type="text" inputmode="numeric" maxlength="14" id="upiUtr" class="upi-utr" placeholder="12-digit reference, e.g. 412345678901" autocomplete="off">
         <button class="pay-btn" id="upiSubmitBtn" onclick="submitUpi()" style="margin-top:.8rem">I've paid — confirm my pass</button>
-        <p style="font-size:.75rem;color:var(--muted);margin-top:.6rem">We check UPI payments by hand, usually within a few hours (9am–11pm IST). You'll get an email the moment your pass is active.</p>
+        <p style="font-size:.75rem;color:var(--muted);margin-top:.6rem">The UPI ID belongs to Social Ninja's, the company that runs Vice Vault. We match your payment by hand, usually within a few hours (9am–11pm IST), and email you the moment your pass is active. Can't find the number? Reply to any Vice Vault email with a screenshot of the payment and we'll activate you from that.</p>
       </div>
       <div id="upiDone" style="display:none" class="upi-done">✅ Thanks! We've received your transaction ID. We'll confirm your payment and email you as soon as your Vault Pass is active, usually within a few hours.</div>
     </div>

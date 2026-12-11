@@ -1548,6 +1548,8 @@ html.lenis, html.lenis body, html.lenis-smooth, html.lenis-scrolling {
       data = await res.json();
     } catch (e) { return; }
     if (!data || typeof data.left !== 'number' || data.left <= 0) return;
+    // "99 of 100 left" tells visitors nobody has bought yet; only show the counter once it builds trust
+    if (typeof data.taken !== 'number' || data.taken < 10) return;
     const pct = Math.round((data.taken / data.limit) * 100);
     slots.forEach(slot => {
       slot.innerHTML = `
