@@ -1470,7 +1470,7 @@ async function activateVaultPass(env, request, {
   };
 
   // Founding members: the first FOUNDER_LIMIT paying members keep the Founding Member role for life
-  if (!user.founder) {
+  if (!user.founder && !isTestUser(user, env)) {
     const n = await claimFounderSpot(cleanEmail, env);
     if (n) {
       user.founder = true;
@@ -1896,51 +1896,100 @@ async function handleAdminUpiDecide(request, env) {
 }
 
 // ─── ADMIN: GET STATS ──────────────────────────────────────
-async function handleAdminStats(env) {
-  try {
-    const userList = await env.VICE_VAULT_KV.list({ prefix: 'user:' });
-    let totalMembers = userList.keys.length;
-    let activeSubs = 0;
-    let soldierCount = 0;
-    let proCount = 0;
-    let eliteCount = 0;
+// Test accounts (marked in admin, plus the admin's own email) never count as customers
+function isTestUser(user, env) {
+  return !!(user && (user.isTest || isAdminEmail(user.email, env)));
+}
 
-    for (const key of userList.keys) {
-      const val = await env.VICE_VAULT_KV.get(key.name);
-      if (val) {
-        try {
-          const user = JSON.parse(val);
-          if (hasActiveAccess(user)) {
-            activeSubs++;
-            if (user.tier === 'soldier') soldierCount++;
-            else if (user.tier === 'elite') eliteCount++;
-            else proCount++; // default/pro
-          }
-        } catch(e) {}
-      }
+// Where a member stands: active (paid, in date), expired (paid before), unpaid (made an account, never paid), test
+function memberStatus(user, env) {
+  if (isTestUser(user, env)) return 'test';
+  if (hasActiveAccess(user)) return 'active';
+  if (user.lastPaymentId || user.subscriptionExpiresAt) return 'expired';
+  return 'unpaid';
+}
+
+async function listAll(env, prefix) {
+  const keys = [];
+  let cursor;
+  do {
+    const page = await env.VICE_VAULT_KV.list({ prefix, cursor });
+    keys.push(...page.keys);
+    cursor = page.list_complete ? undefined : page.cursor;
+  } while (cursor);
+  return keys;
+}
+
+async function handleAdminStats(env, request) {
+  try {
+    const counts = { active: 0, expired: 0, unpaid: 0, test: 0 };
+    let mrr = 0;
+    const testEmails = new Set();
+    for (const key of await listAll(env, 'user:')) {
+      const user = JSON.parse(await env.VICE_VAULT_KV.get(key.name) || 'null');
+      if (!user) continue;
+      const st = memberStatus(user, env);
+      counts[st]++;
+      if (st === 'test') testEmails.add(String(user.email || key.name.slice(5)).toLowerCase());
+      if (st === 'active') mrr += user.tier === 'soldier' ? 299 : user.tier === 'elite' ? 999 : VAULT_PASS_PRICE_INR;
     }
 
-    const waitlistCount = await realWaitlistCount(env);
+    // Real payments received this calendar month (IST), test accounts left out
+    const now = new Date(Date.now() + 5.5 * 3600 * 1000);
+    const monthStart = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1) - 5.5 * 3600 * 1000;
+    let paidThisMonth = 0, revenueThisMonth = 0;
+    for (const key of await listAll(env, 'payment:')) {
+      const p = JSON.parse(await env.VICE_VAULT_KV.get(key.name) || 'null');
+      if (!p || testEmails.has(String(p.email).toLowerCase()) || Date.parse(p.at) < monthStart) continue;
+      paidThisMonth++;
+      revenueThisMonth += Math.round((p.amount || 0) / 100);
+    }
 
-    // Monthly revenue from members with active access. New sales are all the ₹699 Vault Pass (tier "pro");
-    // soldier/elite counts are legacy members from the old three-tier pricing.
-    const mrr = (soldierCount * 299) + (proCount * VAULT_PASS_PRICE_INR) + (eliteCount * 999);
+    let pendingUpi = 0;
+    for (const key of await listAll(env, 'upiclaim:')) {
+      const c = JSON.parse(await env.VICE_VAULT_KV.get(key.name) || 'null');
+      if (c && c.status === 'pending') pendingUpi++;
+    }
 
+    const signups = await allSignups(env);
+    const weekAgo = Date.now() - 7 * 86400 * 1000;
     return json({
       success: true,
       stats: {
-        totalMembers,
-        activeSubs,
-        soldierCount,
-        proCount,
-        eliteCount,
-        waitlistCount,
-        mrr
+        activeSubs: counts.active, expired: counts.expired, unpaid: counts.unpaid, testAccounts: counts.test,
+        mrr, paidThisMonth, revenueThisMonth, pendingUpi,
+        signupsTotal: signups.length,
+        signupsThisWeek: signups.filter(x => Date.parse(x.joinedAt) >= weekAgo).length,
+        // kept for older admin pages
+        totalMembers: counts.active + counts.expired + counts.unpaid, waitlistCount: signups.length
       }
     });
   } catch (e) {
     return json({ error: e.message }, 500);
   }
+}
+
+// Everyone who gave us their email for free content: cheat-sheet signups (newsletter:) and the old waitlist (waitlist:)
+async function allSignups(env) {
+  const byEmail = new Map();
+  for (const prefix of ['newsletter:', 'waitlist:']) {
+    for (const key of await listAll(env, prefix)) {
+      if (key.name === 'waitlist:count') continue;
+      const raw = await env.VICE_VAULT_KV.get(key.name);
+      if (!raw) continue;
+      let r;
+      try { r = JSON.parse(raw); } catch (e) { r = { email: raw }; }
+      const email = String(r.email || key.name.slice(prefix.length)).toLowerCase();
+      if (byEmail.has(email)) continue;
+      byEmail.set(email, {
+        email,
+        joinedAt: r.subscribedAt || r.joinedAt || null,
+        source: r.source || (prefix === 'waitlist:' ? 'waitlist' : 'newsletter'),
+        subscribed: r.active !== false
+      });
+    }
+  }
+  return [...byEmail.values()].sort((a, b) => String(b.joinedAt || '').localeCompare(String(a.joinedAt || '')));
 }
 
 // ─── ADMIN: LIST MEMBERS ───────────────────────────────────
@@ -1952,7 +2001,8 @@ async function handleAdminUsers(env) {
       const val = await env.VICE_VAULT_KV.get(key.name);
       if (val) {
         try {
-          users.push(publicUser(JSON.parse(val)));
+          const u = JSON.parse(val);
+          users.push({ ...publicUser(u), status: memberStatus(u, env), isTest: isTestUser(u, env) });
         } catch(e) {}
       }
     }
@@ -1967,22 +2017,7 @@ async function handleAdminUsers(env) {
 // ─── ADMIN: LIST WAITLIST ──────────────────────────────────
 async function handleAdminWaitlist(env) {
   try {
-    const wlList = await env.VICE_VAULT_KV.list({ prefix: 'waitlist:' });
-    const waitlist = [];
-    for (const key of wlList.keys) {
-      if (key.name === 'waitlist:count') continue;
-      const val = await env.VICE_VAULT_KV.get(key.name);
-      if (val) {
-        try {
-          waitlist.push(JSON.parse(val));
-        } catch(e) {
-          waitlist.push({ email: val, joinedAt: new Date().toISOString() });
-        }
-      }
-    }
-    // Sort by joinedAt descending
-    waitlist.sort((a, b) => new Date(b.joinedAt || 0) - new Date(a.joinedAt || 0));
-    return json({ success: true, waitlist });
+    return json({ success: true, waitlist: await allSignups(env) });
   } catch (e) {
     return json({ error: e.message }, 500);
   }
@@ -1991,7 +2026,7 @@ async function handleAdminWaitlist(env) {
 // ─── ADMIN: UPDATE MEMBER ──────────────────────────────────
 async function handleAdminUpdateUser(request, env) {
   try {
-    const { email, tier, subscribed, subscriptionExpiresAt } = await request.json();
+    const { email, tier, subscribed, subscriptionExpiresAt, isTest } = await request.json();
     if (!email) {
       return json({ error: 'Email is required' }, 400);
     }
@@ -2005,8 +2040,11 @@ async function handleAdminUpdateUser(request, env) {
     if (tier !== undefined) user.tier = tier;
     if (subscribed !== undefined) user.subscribed = subscribed;
     if (subscriptionExpiresAt !== undefined) user.subscriptionExpiresAt = subscriptionExpiresAt;
+    if (isTest !== undefined) user.isTest = !!isTest;
 
     await env.VICE_VAULT_KV.put(`user:${cleanEmail}`, JSON.stringify(user));
+    // A test account must not hold one of the 100 Founding Member spots
+    if (user.isTest) await freeFounderSpot(cleanEmail, env);
     return json({ success: true, user: publicUser(user) });
   } catch (e) {
     return json({ error: e.message }, 500);
@@ -2020,27 +2058,32 @@ async function handleAdminRemoveFounder(request, env) {
     const { email } = await request.json();
     const cleanEmail = String(email || '').toLowerCase().trim();
     if (!cleanEmail) return json({ error: 'Email is required' }, 400);
-    const hadSpot = !!(await env.VICE_VAULT_KV.get(`founder:${cleanEmail}`));
-    await env.VICE_VAULT_KV.delete(`founder:${cleanEmail}`);
-    const str = await env.VICE_VAULT_KV.get(`user:${cleanEmail}`);
-    if (str) {
-      const user = JSON.parse(str);
-      user.founder = false;
-      user.founderNumber = null;
-      await env.VICE_VAULT_KV.put(`user:${cleanEmail}`, JSON.stringify(user));
-      const founderRoleId = user.discordUserId ? await getFounderRoleId(env) : null;
-      if (founderRoleId && env.DISCORD_BOT_TOKEN && env.DISCORD_GUILD_ID) {
-        try {
-          await fetch(`https://discord.com/api/v10/guilds/${env.DISCORD_GUILD_ID}/members/${user.discordUserId}/roles/${founderRoleId}`, {
-            method: 'DELETE', headers: { 'Authorization': `Bot ${env.DISCORD_BOT_TOKEN}` }
-          });
-        } catch (e) {}
-      }
-    }
+    const hadSpot = await freeFounderSpot(cleanEmail, env);
     return json({ success: true, removed: hadSpot, left: Math.max(0, FOUNDER_LIMIT - await founderCount(env)) });
   } catch (e) {
     return json({ error: e.message }, 500);
   }
+}
+
+async function freeFounderSpot(cleanEmail, env) {
+  const hadSpot = !!(await env.VICE_VAULT_KV.get(`founder:${cleanEmail}`));
+  await env.VICE_VAULT_KV.delete(`founder:${cleanEmail}`);
+  const str = await env.VICE_VAULT_KV.get(`user:${cleanEmail}`);
+  if (str) {
+    const user = JSON.parse(str);
+    user.founder = false;
+    user.founderNumber = null;
+    await env.VICE_VAULT_KV.put(`user:${cleanEmail}`, JSON.stringify(user));
+    const founderRoleId = user.discordUserId ? await getFounderRoleId(env) : null;
+    if (founderRoleId && env.DISCORD_BOT_TOKEN && env.DISCORD_GUILD_ID) {
+      try {
+        await fetch(`https://discord.com/api/v10/guilds/${env.DISCORD_GUILD_ID}/members/${user.discordUserId}/roles/${founderRoleId}`, {
+          method: 'DELETE', headers: { 'Authorization': `Bot ${env.DISCORD_BOT_TOKEN}` }
+        });
+      } catch (e) {}
+    }
+  }
+  return hadSpot;
 }
 
 // ─── ADMIN: DELETE MEMBER ──────────────────────────────────

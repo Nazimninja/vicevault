@@ -247,27 +247,24 @@
     <!-- STATS -->
     <div class="stats-grid">
       <div class="stat-card gold">
-        <div class="stat-label">Estimated MRR</div>
-        <div class="stat-val" id="stat-mrr">₹0</div>
-        <div class="stat-sub">Monthly recurring revenue</div>
+        <div class="stat-label">Paid this month</div>
+        <div class="stat-val" id="stat-month">₹0</div>
+        <div class="stat-sub" id="stat-month-sub">0 payments · test accounts left out</div>
       </div>
       <div class="stat-card">
-        <div class="stat-label">Active Members</div>
+        <div class="stat-label">Active members</div>
         <div class="stat-val" id="stat-active">0</div>
-        <div class="stat-sub">Subscribed premium accounts</div>
+        <div class="stat-sub" id="stat-active-sub">≈ ₹0 a month</div>
       </div>
       <div class="stat-card pink">
-        <div class="stat-label">Waitlist Signups</div>
-        <div class="stat-val" id="stat-waitlist">0</div>
-        <div class="stat-sub">Total newsletter waitlist</div>
+        <div class="stat-label">UPI to approve</div>
+        <div class="stat-val" id="stat-pending">0</div>
+        <div class="stat-sub"><a href="#" onclick="switchTab('upi');return false" style="color:inherit">Open UPI payments →</a></div>
       </div>
       <div class="stat-card teal">
-        <div class="stat-label">Tiers Breakdown</div>
-        <div class="stat-val" style="font-size:1.15rem;font-family:inherit;font-weight:700;display:flex;flex-direction:column;gap:.2rem;margin-top:.4rem;margin-bottom:.5rem">
-          <span style="color:var(--muted)">Soldier: <strong style="color:var(--white)" id="stat-soldier-count">0</strong></span>
-          <span style="color:var(--gold)">Pro: <strong style="color:var(--white)" id="stat-pro-count">0</strong></span>
-          <span style="color:#ab7dff">Elite: <strong style="color:var(--white)" id="stat-elite-count">0</strong></span>
-        </div>
+        <div class="stat-label">Email signups</div>
+        <div class="stat-val" id="stat-signups">0</div>
+        <div class="stat-sub" id="stat-signups-sub">0 this week</div>
       </div>
     </div>
 
@@ -277,7 +274,7 @@
         Members <span class="tab-badge" id="badge-members">0</span>
       </div>
       <div class="tab" id="tab-waitlist" onclick="switchTab('waitlist')">
-        Waitlist <span class="tab-badge" id="badge-waitlist">0</span>
+        Email signups <span class="tab-badge" id="badge-waitlist">0</span>
       </div>
       <div class="tab" id="tab-upi" onclick="switchTab('upi')">
         UPI payments <span class="tab-badge" id="badge-upi">0</span>
@@ -301,9 +298,9 @@
         <thead>
           <tr>
             <th>Email address</th>
-            <th>Tier</th>
             <th>Status</th>
-            <th>Expires On</th>
+            <th>Joined</th>
+            <th>Pass until</th>
             <th>Discord ID</th>
             <th style="width:200px">Actions</th>
           </tr>
@@ -322,8 +319,8 @@
         <thead>
           <tr>
             <th>Email address</th>
-            <th>Joined On</th>
-            <th>Waitlist Position</th>
+            <th>Signed up</th>
+            <th>Came from</th>
           </tr>
         </thead>
         <tbody id="waitlist-tbody">
@@ -384,6 +381,13 @@
         <a href="#" style="font-size:.78rem;color:var(--gold);display:inline-block;margin-top:.4rem" onclick="extendExpiry(30); return false;">+ Extend by 30 days</a>
       </div>
 
+      <div class="form-group">
+        <label style="display:flex;gap:.5rem;align-items:center;text-transform:none;letter-spacing:0;cursor:pointer">
+          <input type="checkbox" id="editIsTest" style="width:auto"> Test account (not a customer)
+        </label>
+        <div style="font-size:.75rem;color:var(--muted);margin-top:.3rem">Left out of revenue and member counts, and gives back its Founding Member spot.</div>
+      </div>
+
       <div class="modal-actions">
         <button class="btn-modal cancel" onclick="closeModal()">Cancel</button>
         <button class="btn-modal save" onclick="saveUser()">Save Changes</button>
@@ -410,14 +414,16 @@
         const data = await res.json();
         if (data.success) {
           const s = data.stats;
-          document.getElementById('stat-mrr').textContent = '₹' + s.mrr.toLocaleString('en-IN');
-          document.getElementById('stat-active').textContent = s.activeSubs.toLocaleString('en-IN');
-          document.getElementById('stat-waitlist').textContent = s.waitlistCount.toLocaleString('en-IN');
-          document.getElementById('stat-soldier-count').textContent = s.soldierCount;
-          document.getElementById('stat-pro-count').textContent = s.proCount;
-          document.getElementById('stat-elite-count').textContent = s.eliteCount;
-          document.getElementById('badge-members').textContent = s.totalMembers;
-          document.getElementById('badge-waitlist').textContent = s.waitlistCount;
+          const inr = n => '₹' + Number(n || 0).toLocaleString('en-IN');
+          document.getElementById('stat-month').textContent = inr(s.revenueThisMonth);
+          document.getElementById('stat-month-sub').textContent = `${s.paidThisMonth} payment${s.paidThisMonth === 1 ? '' : 's'} · test accounts left out`;
+          document.getElementById('stat-active').textContent = s.activeSubs;
+          document.getElementById('stat-active-sub').textContent = `≈ ${inr(s.mrr)} a month · ${s.unpaid} didn't pay`;
+          document.getElementById('stat-pending').textContent = s.pendingUpi;
+          document.getElementById('stat-signups').textContent = Number(s.signupsTotal).toLocaleString('en-IN');
+          document.getElementById('stat-signups-sub').textContent = `${s.signupsThisWeek} in the last 7 days`;
+          document.getElementById('badge-members').textContent = s.totalMembers + s.testAccounts;
+          document.getElementById('badge-waitlist').textContent = s.signupsTotal;
         }
       } catch (err) {
         console.error("Fetch stats error:", err);
@@ -464,25 +470,33 @@
         tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;color:var(--muted)">No members found.</td></tr>`;
         return;
       }
+      const STATUS = {
+        active:  ['active',   'Active'],
+        expired: ['inactive', 'Expired'],
+        unpaid:  ['inactive', "Didn't pay"],
+        test:    ['',         'Test']
+      };
+      const day = d => d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
       tbody.innerHTML = dataToRender.map(u => {
-        const isExpired = !u.subscribed || new Date(u.subscriptionExpiresAt) < new Date();
-        const formattedDate = u.subscriptionExpiresAt ? new Date(u.subscriptionExpiresAt).toLocaleString() : 'N/A';
+        const st = u.status || (u.subscribed ? 'active' : 'expired');
+        const [cls, label] = STATUS[st] || STATUS.expired;
+        const e = esc(u.email);
         return `
-          <tr>
-            <td style="font-weight:500;color:var(--white)">${u.email}</td>
-            <td><span class="badge-tier ${u.tier || 'pro'}">${u.tier || 'pro'}</span></td>
+          <tr${st === 'test' ? ' style="opacity:.55"' : ''}>
+            <td style="font-weight:500;color:var(--white)">${e}</td>
             <td>
-              <span class="badge-status ${isExpired ? 'inactive' : 'active'}">
-                <span class="status-dot"></span>${isExpired ? 'Expired' : 'Active'}
+              <span class="badge-status ${cls}"${st === 'test' ? ' style="color:var(--muted)"' : ''}>
+                <span class="status-dot"></span>${label}
               </span>
             </td>
-            <td style="color:var(--muted);font-family:'Barlow Condensed',sans-serif;font-size:.9rem">${formattedDate}</td>
-            <td style="color:var(--muted);font-family:monospace;font-size:.8rem">${u.discordUserId || 'Not linked'}</td>
+            <td style="color:var(--muted);font-family:'Barlow Condensed',sans-serif;font-size:.9rem">${day(u.joinedAt)}</td>
+            <td style="color:var(--muted);font-family:'Barlow Condensed',sans-serif;font-size:.9rem">${st === 'unpaid' ? '—' : day(u.subscriptionExpiresAt)}</td>
+            <td style="color:var(--muted);font-family:monospace;font-size:.8rem">${esc(u.discordUserId || 'Not linked')}</td>
             <td>
               <div class="actions">
-                <button class="btn-action" onclick="openEditModal('${u.email}')">Edit</button>
-                ${u.founder ? `<button class="btn-action" title="Free this founding-member spot (test purchase or refund)" onclick="removeFounder('${u.email}')">Free #${u.founderNumber || ''}</button>` : ''}
-                <button class="btn-action delete" onclick="deleteUser('${u.email}')">Delete</button>
+                <button class="btn-action" onclick="openEditModal('${e}')">Edit</button>
+                ${u.founder && st !== 'test' ? `<button class="btn-action" title="Free this founding-member spot (refund)" onclick="removeFounder('${e}')">Free #${u.founderNumber || ''}</button>` : ''}
+                <button class="btn-action delete" onclick="deleteUser('${e}')">Delete</button>
               </div>
             </td>
           </tr>
@@ -490,18 +504,26 @@
       }).join('');
     }
 
+    const SOURCE_LABEL = {
+      'beginners-guide-ad': 'Ad: cash / beginner guide',
+      'cheat-codes-ad': 'Ad: cheat codes',
+      'cheat-codes': 'Cheat codes page',
+      'newsletter': 'Site signup box',
+      'waitlist': 'Old waitlist'
+    };
+
     function renderWaitlist(dataToRender = waitlist) {
       const tbody = document.getElementById('waitlist-tbody');
       if (dataToRender.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="3" style="text-align:center;color:var(--muted)">No waitlist signups found.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="3" style="text-align:center;color:var(--muted)">No email signups yet.</td></tr>`;
         return;
       }
       tbody.innerHTML = dataToRender.map(w => {
         return `
           <tr>
-            <td style="font-weight:500;color:var(--white)">${w.email}</td>
-            <td style="color:var(--muted);font-family:'Barlow Condensed',sans-serif;font-size:.9rem">${new Date(w.joinedAt).toLocaleString()}</td>
-            <td style="color:var(--gold);font-family:'Barlow Condensed',sans-serif;font-size:.9rem;font-weight:700">#${w.position || 'N/A'}</td>
+            <td style="font-weight:500;color:var(--white)">${esc(w.email)}${w.subscribed === false ? ' <span style="color:var(--muted);font-size:.75rem">(unsubscribed)</span>' : ''}</td>
+            <td style="color:var(--muted);font-family:'Barlow Condensed',sans-serif;font-size:.9rem">${w.joinedAt ? new Date(w.joinedAt).toLocaleString('en-IN') : '—'}</td>
+            <td style="color:var(--gold);font-family:'Barlow Condensed',sans-serif;font-size:.9rem;font-weight:700">${esc(SOURCE_LABEL[w.source] || w.source || '—')}</td>
           </tr>
         `;
       }).join('');
@@ -543,6 +565,7 @@
       document.getElementById('editTier').value = u.tier || 'pro';
       document.getElementById('editStatus').value = u.subscribed ? 'active' : 'expired';
       document.getElementById('editExpiry').value = u.subscriptionExpiresAt || '';
+      document.getElementById('editIsTest').checked = !!u.isTest;
       
       document.getElementById('editModal').classList.add('active');
     }
@@ -567,6 +590,7 @@
         const tier = document.getElementById('editTier').value;
         const subscribed = document.getElementById('editStatus').value === 'active';
         const subscriptionExpiresAt = document.getElementById('editExpiry').value;
+        const isTest = document.getElementById('editIsTest').checked;
 
         const res = await fetch(`${API_BASE}/api/admin/update-user`, {
           method: 'POST',
@@ -574,7 +598,7 @@
             'Content-Type': 'application/json',
             'Authorization': `Bearer ${user.adminToken}`
           },
-          body: JSON.stringify({ email: editUserEmail, tier, subscribed, subscriptionExpiresAt })
+          body: JSON.stringify({ email: editUserEmail, tier, subscribed, subscriptionExpiresAt, isTest })
         });
         if (res.status === 401) return handleUnauthorized();
         const data = await res.json();
@@ -619,9 +643,9 @@
 
     function exportWaitlistCSV() {
       if (waitlist.length === 0) return alert("No waitlist data to export.");
-      let csv = "Email,Joined On,Waitlist Position\n";
+      let csv = "Email,Signed up,Came from,Subscribed\n";
       waitlist.forEach(w => {
-        csv += `"${w.email}","${w.joinedAt}","${w.position || ''}"\n`;
+        csv += `"${w.email}","${w.joinedAt || ''}","${w.source || ''}","${w.subscribed === false ? 'no' : 'yes'}"\n`;
       });
 
       const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
