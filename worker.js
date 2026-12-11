@@ -1920,17 +1920,36 @@ async function listAll(env, prefix) {
   return keys;
 }
 
+// Reads many KV values at once (sequential reads made the admin page take 15+ seconds on a cold start)
+async function getAllJSON(env, keys, batch = 50) {
+  const out = [];
+  for (let i = 0; i < keys.length; i += batch) {
+    const vals = await Promise.all(keys.slice(i, i + batch).map(k => env.VICE_VAULT_KV.get(k.name)));
+    vals.forEach((raw, j) => {
+      let v = null;
+      if (raw) { try { v = JSON.parse(raw); } catch (e) { v = { _raw: raw }; } }
+      out.push({ key: keys[i + j].name, value: v });
+    });
+  }
+  return out;
+}
+
 async function handleAdminStats(env, request) {
   try {
     const counts = { active: 0, expired: 0, unpaid: 0, test: 0 };
     let mrr = 0;
     const testEmails = new Set();
-    for (const key of await listAll(env, 'user:')) {
-      const user = JSON.parse(await env.VICE_VAULT_KV.get(key.name) || 'null');
+    const [userRows, paymentRows, claimRows, signups] = await Promise.all([
+      listAll(env, 'user:').then(k => getAllJSON(env, k)),
+      listAll(env, 'payment:').then(k => getAllJSON(env, k)),
+      listAll(env, 'upiclaim:').then(k => getAllJSON(env, k)),
+      allSignups(env)
+    ]);
+    for (const { key, value: user } of userRows) {
       if (!user) continue;
       const st = memberStatus(user, env);
       counts[st]++;
-      if (st === 'test') testEmails.add(String(user.email || key.name.slice(5)).toLowerCase());
+      if (st === 'test') testEmails.add(String(user.email || key.slice(5)).toLowerCase());
       if (st === 'active') mrr += user.tier === 'soldier' ? 299 : user.tier === 'elite' ? 999 : VAULT_PASS_PRICE_INR;
     }
 
@@ -1938,20 +1957,17 @@ async function handleAdminStats(env, request) {
     const now = new Date(Date.now() + 5.5 * 3600 * 1000);
     const monthStart = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1) - 5.5 * 3600 * 1000;
     let paidThisMonth = 0, revenueThisMonth = 0;
-    for (const key of await listAll(env, 'payment:')) {
-      const p = JSON.parse(await env.VICE_VAULT_KV.get(key.name) || 'null');
+    for (const { value: p } of paymentRows) {
       if (!p || testEmails.has(String(p.email).toLowerCase()) || Date.parse(p.at) < monthStart) continue;
       paidThisMonth++;
       revenueThisMonth += Math.round((p.amount || 0) / 100);
     }
 
     let pendingUpi = 0;
-    for (const key of await listAll(env, 'upiclaim:')) {
-      const c = JSON.parse(await env.VICE_VAULT_KV.get(key.name) || 'null');
+    for (const { value: c } of claimRows) {
       if (c && c.status === 'pending') pendingUpi++;
     }
 
-    const signups = await allSignups(env);
     const weekAgo = Date.now() - 7 * 86400 * 1000;
     return json({
       success: true,
@@ -1973,13 +1989,11 @@ async function handleAdminStats(env, request) {
 async function allSignups(env) {
   const byEmail = new Map();
   for (const prefix of ['newsletter:', 'waitlist:']) {
-    for (const key of await listAll(env, prefix)) {
-      if (key.name === 'waitlist:count') continue;
-      const raw = await env.VICE_VAULT_KV.get(key.name);
-      if (!raw) continue;
-      let r;
-      try { r = JSON.parse(raw); } catch (e) { r = { email: raw }; }
-      const email = String(r.email || key.name.slice(prefix.length)).toLowerCase();
+    const keys = (await listAll(env, prefix)).filter(k => k.name !== 'waitlist:count');
+    for (const { key, value } of await getAllJSON(env, keys)) {
+      if (!value) continue;
+      const r = value._raw ? { email: value._raw } : value;
+      const email = String(r.email || key.slice(prefix.length)).toLowerCase();
       if (byEmail.has(email)) continue;
       byEmail.set(email, {
         email,
@@ -1995,16 +2009,9 @@ async function allSignups(env) {
 // ─── ADMIN: LIST MEMBERS ───────────────────────────────────
 async function handleAdminUsers(env) {
   try {
-    const userList = await env.VICE_VAULT_KV.list({ prefix: 'user:' });
     const users = [];
-    for (const key of userList.keys) {
-      const val = await env.VICE_VAULT_KV.get(key.name);
-      if (val) {
-        try {
-          const u = JSON.parse(val);
-          users.push({ ...publicUser(u), status: memberStatus(u, env), isTest: isTestUser(u, env) });
-        } catch(e) {}
-      }
+    for (const { value: u } of await getAllJSON(env, await listAll(env, 'user:'))) {
+      if (u && !u._raw) users.push({ ...publicUser(u), status: memberStatus(u, env), isTest: isTestUser(u, env) });
     }
     // Sort by joinedAt descending
     users.sort((a, b) => new Date(b.joinedAt || 0) - new Date(a.joinedAt || 0));

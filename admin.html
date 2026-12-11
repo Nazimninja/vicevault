@@ -248,23 +248,23 @@
     <div class="stats-grid">
       <div class="stat-card gold">
         <div class="stat-label">Paid this month</div>
-        <div class="stat-val" id="stat-month">₹0</div>
-        <div class="stat-sub" id="stat-month-sub">0 payments · test accounts left out</div>
+        <div class="stat-val" id="stat-month">…</div>
+        <div class="stat-sub" id="stat-month-sub">Loading…</div>
       </div>
       <div class="stat-card">
         <div class="stat-label">Active members</div>
-        <div class="stat-val" id="stat-active">0</div>
-        <div class="stat-sub" id="stat-active-sub">≈ ₹0 a month</div>
+        <div class="stat-val" id="stat-active">…</div>
+        <div class="stat-sub" id="stat-active-sub">Loading…</div>
       </div>
       <div class="stat-card pink">
         <div class="stat-label">UPI to approve</div>
-        <div class="stat-val" id="stat-pending">0</div>
+        <div class="stat-val" id="stat-pending">…</div>
         <div class="stat-sub"><a href="#" onclick="switchTab('upi');return false" style="color:inherit">Open UPI payments →</a></div>
       </div>
       <div class="stat-card teal">
         <div class="stat-label">Email signups</div>
-        <div class="stat-val" id="stat-signups">0</div>
-        <div class="stat-sub" id="stat-signups-sub">0 this week</div>
+        <div class="stat-val" id="stat-signups">…</div>
+        <div class="stat-sub" id="stat-signups-sub">Loading…</div>
       </div>
     </div>
 
@@ -424,9 +424,12 @@
           document.getElementById('stat-signups-sub').textContent = `${s.signupsThisWeek} in the last 7 days`;
           document.getElementById('badge-members').textContent = s.totalMembers + s.testAccounts;
           document.getElementById('badge-waitlist').textContent = s.signupsTotal;
+        } else {
+          document.getElementById('stat-month-sub').textContent = "Couldn't load the numbers: " + (data.error || 'unknown error');
         }
       } catch (err) {
         console.error("Fetch stats error:", err);
+        document.getElementById('stat-month-sub').textContent = "Couldn't load the numbers. Refresh the page.";
       }
     }
 
@@ -745,10 +748,8 @@
 
     // Init load
     async function init() {
-      await fetchStats();
-      await fetchMembers();
-      await fetchWaitlist();
-      await fetchUpiClaims();
+      // Load everything at once instead of one after another
+      await Promise.all([fetchStats(), fetchMembers(), fetchWaitlist(), fetchUpiClaims()]);
     }
 
     init();
