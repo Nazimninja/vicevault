@@ -335,13 +335,13 @@
     </div>
     <!-- UPI PAYMENTS TO CONFIRM -->
     <div class="table-card" id="section-upi" style="display:none">
-      <p style="color:var(--muted);font-size:.85rem;padding:1rem 1rem 0">Check each UTR against your bank or UPI app (₹699 received, matching transaction ID) before approving. Approving activates the buyer's Vault Pass and emails them.</p>
+      <p style="color:var(--muted);font-size:.85rem;padding:1rem 1rem 0">Before approving, find a ₹699 payment in your bank or UPI app with the same note (e.g. "VV 3F9A21"), or the same UTR if the buyer added one. Approving activates the buyer's Vault Pass and emails them.</p>
       <table>
         <thead>
           <tr>
             <th>Submitted</th>
             <th>Email address</th>
-            <th>UTR</th>
+            <th>Note / UTR</th>
             <th>Status</th>
             <th style="width:200px">Actions</th>
           </tr>
@@ -690,26 +690,27 @@
         <tr>
           <td style="color:var(--muted);font-size:.85rem">${esc(new Date(c.submittedAt).toLocaleString())}</td>
           <td style="font-weight:500;color:var(--white)">${esc(c.email)}</td>
-          <td style="font-family:monospace">${esc(c.utr)}</td>
+          <td style="font-family:monospace">${esc(c.note || '—')}${c.utr ? `<br><span style="color:var(--muted);font-size:.8rem">${esc(c.utr)}</span>` : ''}</td>
           <td><span class="badge-status ${c.status === 'approved' ? 'active' : 'inactive'}"><span class="status-dot"></span>${esc(c.status)}</span></td>
           <td>${c.status === 'pending' ? `
             <div class="actions">
-              <button class="btn-action" onclick="decideUpi('${esc(c.utr)}', true)">Approve</button>
-              <button class="btn-action delete" onclick="decideUpi('${esc(c.utr)}', false)">Reject</button>
+              <button class="btn-action" onclick="decideUpi('${esc(c.id)}', true)">Approve</button>
+              <button class="btn-action delete" onclick="decideUpi('${esc(c.id)}', false)">Reject</button>
             </div>` : ''}</td>
         </tr>`).join('');
     }
 
-    async function decideUpi(utr, approve) {
-      const c = upiClaims.find(x => x.utr === utr);
+    async function decideUpi(id, approve) {
+      const c = upiClaims.find(x => x.id === id);
+      const ref = c ? (c.note || c.utr) : id;
       const msg = approve
-        ? `Approve UTR ${utr} for ${c ? c.email : ''}? Only approve after you've seen ₹699 with this UTR in your bank/UPI app.`
-        : `Reject UTR ${utr}? The buyer will not get access.`;
+        ? `Approve ${ref} for ${c ? c.email : ''}? Only approve after you've seen ₹699 with this note/UTR in your bank or UPI app.`
+        : `Reject ${ref}? The buyer will not get access.`;
       if (!confirm(msg)) return;
       const res = await fetch(`${API_BASE}/api/admin/upi-decide`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${user.adminToken}` },
-        body: JSON.stringify({ utr, approve })
+        body: JSON.stringify({ id, approve })
       });
       if (res.status === 401) return handleUnauthorized();
       const data = await res.json();

@@ -1752,11 +1752,11 @@ async function emailOwnerUpiClaim(claim, env) {
   if (!env.ADMIN_EMAIL) { console.error('UPI alert not sent: ADMIN_EMAIL missing'); return false; }
   return sendEmail({
     to: env.ADMIN_EMAIL,
-    subject: `UPI payment to approve: ₹${UPI_AMOUNT_INR}, UTR ${claim.utr}`,
+    subject: `UPI payment to approve: ₹${UPI_AMOUNT_INR}, note ${claim.note}`,
     html: `<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.6;color:#111">
       <p>A buyer says they paid by UPI and is waiting for their Vault Pass.</p>
-      <p><strong>Amount:</strong> ₹${UPI_AMOUNT_INR}<br><strong>UTR:</strong> ${claim.utr}<br><strong>Buyer:</strong> ${escapeHTML(claim.email)}</p>
-      <p>Find this UTR in your bank or UPI app first, then approve or reject it under "UPI payments":</p>
+      <p><strong>Amount:</strong> ₹${UPI_AMOUNT_INR}<br><strong>Payment note:</strong> ${escapeHTML(claim.note || '')}<br><strong>UTR:</strong> ${claim.utr || 'not given'}<br><strong>Buyer:</strong> ${escapeHTML(claim.email)}</p>
+      <p>Find a ₹${UPI_AMOUNT_INR} payment with this note (or UTR) in your bank or UPI app first, then approve or reject it under "UPI payments":</p>
       <p><a href="${SITE_ORIGIN}/admin">Open admin</a></p></div>`
   }, env);
 }
@@ -1767,11 +1767,16 @@ async function emailBuyerUpiRejected(claim, env) {
     subject: "We couldn't find your UPI payment",
     html: `<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.6;color:#111">
       <p>Hi,</p>
-      <p>We couldn't match UPI transaction <strong>${claim.utr}</strong> to a ₹${UPI_AMOUNT_INR} payment, so your Vault Pass isn't active yet.</p>
+      <p>We couldn't find your ₹${UPI_AMOUNT_INR} UPI payment${claim.note ? ` (note <strong>${escapeHTML(claim.note)}</strong>)` : ''}, so your Vault Pass isn't active yet.</p>
       <p><strong>If money left your account:</strong> reply to this email with a screenshot of the payment and we'll sort it out. Please don't pay again.</p>
-      <p><strong>If the transaction ID was mistyped:</strong> submit the correct 12-digit UTR on the <a href="${SITE_ORIGIN}/signup">payment page</a>.</p>
+      <p><strong>If you haven't paid yet:</strong> you can pay on the <a href="${SITE_ORIGIN}/signup">payment page</a>.</p>
       <p>Vice Vault<br>${SUPPORT_EMAIL}</p></div>`
   }, env);
+}
+
+// Short note the buyer's UPI app attaches to the payment, so the admin can match it without a UTR
+async function upiNoteFor(email) {
+  return 'VV ' + (await sha256Hex(email)).slice(0, 6).toUpperCase();
 }
 
 async function handleUpiInfo(request, env) {
@@ -1779,7 +1784,7 @@ async function handleUpiInfo(request, env) {
   if (!sessionEmail) return json({ error: 'Please sign in before checking out.' }, 401);
   if (!env.UPI_VPA) return json({ error: 'UPI payments are being set up. Please try again soon.' }, 503);
   // Short note the buyer's UPI app shows, so the admin can match the payment
-  const note = 'VV ' + (await sha256Hex(sessionEmail)).slice(0, 6).toUpperCase();
+  const note = await upiNoteFor(sessionEmail);
   return json({ success: true, vpa: env.UPI_VPA, name: env.UPI_PAYEE_NAME || "Social Ninja's", amount: UPI_AMOUNT_INR, note });
 }
 
@@ -1788,13 +1793,16 @@ async function handleUpiSubmit(request, env) {
     const sessionEmail = await getSessionEmail(request, env);
     if (!sessionEmail) return json({ error: 'Please sign in before checking out.' }, 401);
     const body = await request.json().catch(() => ({}));
+    // The UTR is optional: the admin matches the payment by the note ("VV XXXXXX") shown in their UPI app
     const utr = String(body.utr || '').replace(/\s+/g, '');
-    if (!/^\d{12}$/.test(utr)) {
-      return json({ error: 'The UPI transaction ID (UTR) is the 12-digit number in your UPI app\'s payment details.' }, 400);
+    if (utr && !/^\d{12}$/.test(utr)) {
+      return json({ error: 'The UPI reference number has 12 digits. Leave it empty if you can\'t find it.' }, 400);
     }
-    if (await env.VICE_VAULT_KV.get(`upiclaim:${utr}`)) {
+    if (utr && await env.VICE_VAULT_KV.get(`upiclaim:${utr}`)) {
       return json({ error: 'This transaction ID has already been submitted.' }, 409);
     }
+    const id = utr || ('n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
+    const note = await upiNoteFor(sessionEmail);
     // Keep abuse down: at most 3 pending claims per account
     const list = await env.VICE_VAULT_KV.list({ prefix: 'upiclaim:' });
     let pendingForUser = 0;
@@ -1807,17 +1815,18 @@ async function handleUpiSubmit(request, env) {
     }
     const str = (v, max) => (typeof v === 'string' && v ? v.slice(0, max) : '');
     const claim = {
-      utr, email: sessionEmail, status: 'pending', submittedAt: new Date().toISOString(),
+      id, utr, note, email: sessionEmail, status: 'pending', submittedAt: new Date().toISOString(),
       firstName: str(body.firstName, 60), lastName: str(body.lastName, 60),
       fbp: str(body.fbp, 100), fbc: str(body.fbc, 500),
       sourceUrl: typeof body.sourceUrl === 'string' && body.sourceUrl.startsWith(SITE_ORIGIN + '/') ? body.sourceUrl.slice(0, 500) : '',
       clientIp: request.headers.get('CF-Connecting-IP') || null,
       clientUa: (request.headers.get('User-Agent') || '').slice(0, 500) || null
     };
-    await env.VICE_VAULT_KV.put(`upiclaim:${utr}`, JSON.stringify(claim));
+    await env.VICE_VAULT_KV.put(`upiclaim:${id}`, JSON.stringify(claim));
     await notifyDiscord(env, '🟠 UPI payment to confirm', [
       { name: 'Email', value: sessionEmail, inline: true },
-      { name: 'UTR', value: utr, inline: true },
+      { name: 'Note', value: note, inline: true },
+      { name: 'UTR', value: utr || 'not given', inline: true },
       { name: 'Amount', value: `₹${UPI_AMOUNT_INR}`, inline: true }
     ]);
     await emailOwnerUpiClaim(claim, env); // never throws; the claim is already saved
@@ -1842,7 +1851,7 @@ async function handleUpiStatus(request, env) {
       || (latest.status !== 'pending' && c.status !== 'pending' && String(c.submittedAt) > String(latest.submittedAt));
     if (better) latest = c;
   }
-  return json({ success: true, claim: latest ? { status: latest.status, utr: latest.utr, submittedAt: latest.submittedAt } : null });
+  return json({ success: true, claim: latest ? { status: latest.status, utr: latest.utr, note: latest.note || '', submittedAt: latest.submittedAt } : null });
 }
 
 async function handleAdminUpiClaims(env) {
@@ -1850,7 +1859,7 @@ async function handleAdminUpiClaims(env) {
   const claims = [];
   for (const k of list.keys) {
     const c = JSON.parse(await env.VICE_VAULT_KV.get(k.name) || 'null');
-    if (c) claims.push({ utr: c.utr, email: c.email, status: c.status, submittedAt: c.submittedAt, decidedAt: c.decidedAt || null });
+    if (c) claims.push({ id: c.id || c.utr, utr: c.utr || '', note: c.note || '', email: c.email, status: c.status, submittedAt: c.submittedAt, decidedAt: c.decidedAt || null });
   }
   claims.sort((a, b) => String(b.submittedAt).localeCompare(String(a.submittedAt)));
   return json({ success: true, claims });
@@ -1858,20 +1867,22 @@ async function handleAdminUpiClaims(env) {
 
 async function handleAdminUpiDecide(request, env) {
   try {
-    const { utr, approve } = await request.json();
-    if (!/^\d{12}$/.test(String(utr || ''))) return json({ error: 'Invalid UTR' }, 400);
-    const str = await env.VICE_VAULT_KV.get(`upiclaim:${utr}`);
+    const body = await request.json();
+    const id = String(body.id || body.utr || '');
+    const approve = body.approve;
+    if (!/^[a-z0-9]{6,20}$/i.test(id)) return json({ error: 'Invalid claim' }, 400);
+    const str = await env.VICE_VAULT_KV.get(`upiclaim:${id}`);
     if (!str) return json({ error: 'Claim not found' }, 404);
     const claim = JSON.parse(str);
     if (claim.status !== 'pending') return json({ error: `Already ${claim.status}` }, 409);
 
     claim.status = approve ? 'approved' : 'rejected';
     claim.decidedAt = new Date().toISOString();
-    await env.VICE_VAULT_KV.put(`upiclaim:${utr}`, JSON.stringify(claim));
+    await env.VICE_VAULT_KV.put(`upiclaim:${id}`, JSON.stringify(claim));
 
     if (approve) {
       await activateVaultPass(env, request, {
-        email: claim.email, paymentId: `upi_${utr}`, orderId: utr, provider: 'upi',
+        email: claim.email, paymentId: `upi_${id}`, orderId: claim.utr || claim.note || id, provider: 'upi',
         firstName: claim.firstName, lastName: claim.lastName, fbp: claim.fbp, fbc: claim.fbc,
         sourceUrl: claim.sourceUrl, clientIp: claim.clientIp ?? null, clientUa: claim.clientUa ?? null
       });

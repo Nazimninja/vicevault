@@ -442,15 +442,18 @@ nav{position:fixed;top:0;left:0;right:0;z-index:500;display:flex;align-items:cen
           <div class="upi-steps">
             <p><strong>1.</strong> Scan the QR in any UPI app (GPay, PhonePe, Paytm…) or <a id="upiAppLink" href="#">open your UPI app</a>.</p>
             <p style="margin-top:.4rem">Or pay to UPI ID <code id="upiVpa">…</code> <button type="button" class="upi-copy" onclick="copyUpi()">Copy</button></p>
-            <p style="margin-top:.4rem">Amount: <strong>₹<span id="upiAmt">699</span></strong> · Note: <code id="upiNote">…</code></p>
-            <p style="margin-top:.8rem"><strong>2.</strong> Paste the 12-digit <strong>UPI reference number</strong> below. Find it by opening the payment in your app's history: GPay calls it <em>UPI transaction ID</em>, PhonePe <em>UTR</em>, Paytm <em>UPI Ref No</em>.</p>
+            <p style="margin-top:.4rem">Amount: <strong>₹<span id="upiAmt">699</span></strong> · Note: <code id="upiNote">…</code> <span style="font-size:.75rem">(added automatically when you scan; it's how we find your payment)</span></p>
+            <p style="margin-top:.8rem"><strong>2.</strong> Once it's paid, tap the button below. That's it.</p>
           </div>
         </div>
-        <input type="text" inputmode="numeric" maxlength="14" id="upiUtr" class="upi-utr" placeholder="12-digit reference, e.g. 412345678901" autocomplete="off">
         <button class="pay-btn" id="upiSubmitBtn" onclick="submitUpi()" style="margin-top:.8rem">I've paid — confirm my pass</button>
-        <p style="font-size:.75rem;color:var(--muted);margin-top:.6rem">The UPI ID belongs to Social Ninja's, the company that runs Vice Vault. We match your payment by hand, usually within a few hours (9am–11pm IST), and email you the moment your pass is active. Can't find the number? Reply to any Vice Vault email with a screenshot of the payment and we'll activate you from that.</p>
+        <details style="margin-top:.6rem;font-size:.78rem;color:var(--muted)">
+          <summary style="cursor:pointer">Optional: add your 12-digit UPI reference number</summary>
+          <input type="text" inputmode="numeric" maxlength="14" id="upiUtr" class="upi-utr" placeholder="e.g. 412345678901 (GPay: UPI transaction ID · PhonePe: UTR)" autocomplete="off" style="margin-top:.5rem">
+        </details>
+        <p style="font-size:.75rem;color:var(--muted);margin-top:.6rem">The UPI ID belongs to Social Ninja's, the company that runs Vice Vault. We check payments by hand, usually within a few hours (9am–11pm IST), and email you the moment your pass is active.</p>
       </div>
-      <div id="upiDone" style="display:none" class="upi-done">✅ Thanks! We've received your transaction ID. We'll confirm your payment and email you as soon as your Vault Pass is active, usually within a few hours.</div>
+      <div id="upiDone" style="display:none" class="upi-done">✅ Thanks! We've got your payment details. We'll confirm your payment and email you as soon as your Vault Pass is active, usually within a few hours.</div>
     </div>
 
     <!-- CARD (GUMROAD) -->
@@ -725,7 +728,7 @@ function copyUpi(){
 async function submitUpi(){
   const input = document.getElementById('upiUtr');
   const utr = input.value.replace(/\s+/g, '');
-  if (!/^\d{12}$/.test(utr)) { alert('Please enter the 12-digit UPI transaction ID (UTR) from your UPI app.'); input.focus(); return; }
+  if (utr && !/^\d{12}$/.test(utr)) { alert('The UPI reference number has 12 digits. Fix it or leave the box empty.'); input.focus(); return; }
   const btn = document.getElementById('upiSubmitBtn');
   btn.disabled = true; btn.textContent = 'Sending…';
   const r = await VV.upiSubmit(utr).catch(e => ({ error: e.message }));
@@ -746,13 +749,13 @@ async function showUpiClaimState(){
   const done = document.getElementById('upiDone');
   const when = c.submittedAt ? new Date(c.submittedAt).toLocaleString() : '';
   if (c.status === 'pending') {
-    done.innerHTML = `⏳ <strong>We're checking your UPI payment.</strong> UTR ${String(c.utr).replace(/\D/g,'')} was sent ${when}. Your Vault Pass activates as soon as it's confirmed, usually within a few hours, and we'll email you. No need to pay again.`;
+    done.innerHTML = `⏳ <strong>We're checking your UPI payment.</strong> You told us you paid ${when}. Your Vault Pass activates as soon as it's confirmed, usually within a few hours, and we'll email you. No need to pay again.`;
     done.style.display = 'block';
     document.getElementById('upiStartBtn').style.display = 'none';
     document.getElementById('upiBox').style.display = 'none';
     document.querySelector('.pm-choice').style.display = 'none';
   } else if (c.status === 'rejected') {
-    done.innerHTML = `⚠️ We couldn't match UPI transaction ${String(c.utr).replace(/\D/g,'')} to a payment. If money left your account, reply to your Vice Vault email with a screenshot of the payment and we'll sort it out. Otherwise you can pay again below.`;
+    done.innerHTML = `⚠️ We couldn't find your UPI payment. If money left your account, reply to your Vice Vault email with a screenshot of the payment and we'll sort it out. Otherwise you can pay again below.`;
     done.style.display = 'block';
   }
 }
