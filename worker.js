@@ -196,6 +196,47 @@ const NURTURE_STEPS = [
 ];
 const NURTURE_MAX_PER_RUN = 30; // Resend free tier = 100 emails/day; leave room for receipts and welcomes
 
+// After the day-5 offer, everyone still subscribed gets one offer email a week (steps 3, 4, 5…),
+// rotating through WEEKLY_OFFERS. It stops when they unsubscribe or have an active pass.
+const WEEKLY_FIRST_STEP = 3;
+const WEEKLY_SEND_HOUR_UTC = 13;   // 6:30pm IST
+const WEEKLY_ENROL_HOUR_UTC = 4;   // once a day, 9:30am IST
+const WEEKLY_ENROL_MAX = 150;      // per day, keeps KV use within one run's limits
+const DAY_MS = 86400 * 1000;
+
+// Days from now until the first weekly send hour at or after `ts`
+function daysUntilWeeklySlot(ts, now = Date.now()) {
+  const d = new Date(Math.max(ts, now));
+  let slot = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), WEEKLY_SEND_HOUR_UTC);
+  if (slot < d.getTime()) slot += DAY_MS;
+  return (slot - now) / DAY_MS;
+}
+
+// Puts subscribers with nothing queued (they finished the sequence, or their pass ended) on the weekly
+// offer. First sends are spread over 7 days so the list never goes out in one burst.
+async function enrolWeeklyOffers(env) {
+  const queued = new Set((await listAll(env, 'nurture:')).map(k => k.name.split(':').slice(3).join(':')));
+  const keys = (await listAll(env, 'newsletter:')).filter(k => k.name !== 'newsletter:count');
+  const now = Date.now();
+  let n = 0;
+  for (const k of keys) {
+    if (n >= WEEKLY_ENROL_MAX) break;
+    const email = k.name.slice('newsletter:'.length);
+    if (queued.has(email)) continue;
+    const rec = JSON.parse(await env.VICE_VAULT_KV.get(k.name) || 'null');
+    if (!rec || rec.active === false) continue;
+    const joined = Date.parse(rec.subscribedAt) || 0;
+    if (now - joined < DAY_MS) continue; // just signed up: the normal sequence is starting
+    const user = JSON.parse(await env.VICE_VAULT_KV.get(`user:${email}`) || 'null');
+    if (user && hasActiveAccess(user)) continue;
+    // At least a week after the day-5 offer
+    const earliest = Math.max(now + (n % 7) * DAY_MS, joined + 12 * DAY_MS);
+    await queueNurture(email, WEEKLY_FIRST_STEP, daysUntilWeeklySlot(earliest, now), env);
+    n++;
+  }
+  return n;
+}
+
 async function queueNurture(email, step, afterDays, env, attempt = 1) {
   const due = Math.round(Date.now() + afterDays * 86400 * 1000);
   await env.VICE_VAULT_KV.put(`nurture:${String(due).padStart(13, '0')}:${step}:${email}`, String(attempt), { expirationTtl: 60 * 86400 });
@@ -252,16 +293,27 @@ async function runNurture(env) {
     if (next) {
       const prev = NURTURE_STEPS.find(s => s.step === step);
       await queueNurture(email, next.step, next.afterDays - (prev ? prev.afterDays : 0), env);
+    } else if (step >= WEEKLY_FIRST_STEP - 1) {
+      // 6.5 days, then the next send hour: keeps the weekly email on the same weekday
+      await queueNurture(email, step + 1, daysUntilWeeklySlot(Date.now() + 6.5 * DAY_MS), env);
     }
   }
 }
 
 async function sendNurtureEmail(email, step, env) {
   const unsub = await unsubscribeUrl(email, env);
-  const subject = step === 1
-    ? 'The GTA 6 mistake that costs new players all their cash'
-    : `Every Vice Vault guide for ₹${VAULT_PASS_PRICE_INR} a month`;
-  const html = step === 1 ? nurtureTipsHTML(unsub) : nurtureOfferHTML(unsub);
+  let subject, html;
+  if (step === 1) {
+    subject = 'The GTA 6 mistake that costs new players all their cash';
+    html = nurtureTipsHTML(unsub);
+  } else if (step < WEEKLY_FIRST_STEP) {
+    subject = `Every Vice Vault guide for ₹${VAULT_PASS_PRICE_INR} a month`;
+    html = nurtureOfferHTML(unsub);
+  } else {
+    const offer = WEEKLY_OFFERS[(step - WEEKLY_FIRST_STEP) % WEEKLY_OFFERS.length];
+    subject = offer.subject;
+    html = weeklyOfferHTML(offer, unsub);
+  }
   return sendEmail({
     to: email, subject, html,
     headers: { 'List-Unsubscribe': `<${unsub}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' }
@@ -486,7 +538,12 @@ export default {
   },
   async scheduled(event, env, ctx) {
     ctx.waitUntil(syncDiscordRoles(env));
-    ctx.waitUntil(runNurture(env));
+    ctx.waitUntil((async () => {
+      if (new Date(event.scheduledTime).getUTCHours() === WEEKLY_ENROL_HOUR_UTC) {
+        try { await enrolWeeklyOffers(env); } catch (e) { console.error('Weekly offer enrolment failed:', e.message); }
+      }
+      await runNurture(env);
+    })());
     ctx.waitUntil(runRenewalReminders(env));
     ctx.waitUntil(getFounderRoleId(env)); // makes sure the Founding Member role exists (no-op once created)
   }
@@ -841,7 +898,61 @@ function nurtureOfferHTML(unsubUrl) {
   <p style="font-size:14px;color:#b9b6c8;line-height:1.6;margin:16px 0">Every fact is checked against at least two released-game sources before we publish it. Pay by card and it renews monthly until you cancel, or pay by UPI each month. Cancel anytime.</p>
   <p style="text-align:center;margin:22px 0"><a href="https://vicevault.live/signup?utm_source=email&utm_medium=nurture&utm_campaign=vault-pass-offer" style="${EMAIL_BTN}">Get the Vault Pass — ₹${VAULT_PASS_PRICE_INR}/month</a></p>
   <p style="font-size:13px;color:#9a97ab;line-height:1.6;margin:0">Want to see everything first? <a href="https://vicevault.live/preorder?utm_source=email&utm_medium=nurture&utm_campaign=vault-pass-offer" style="color:#ff3d9a">See what's inside</a>.</p>`,
-    unsubUrl, "You're getting this because you asked for the Vice Vault cheat sheet. This is the last offer email in the series.");
+    unsubUrl, "You're getting this because you asked for the Vice Vault cheat sheet. After this, we send one email a week.");
+}
+
+// Weekly offers: one useful tip from the sourced guides, then the Vault Pass.
+// CONTENT RULE: only facts that are already in VAULT_CONTENT.
+const WEEKLY_OFFERS = [
+  {
+    id: 'wanted', subject: 'How to lose the cops in GTA 6',
+    title: 'Lost the cops, but the stars came back?',
+    intro: 'Police keep searching the area where they last saw you. Get spotted there again too soon and your wanted level returns.',
+    points: ['<strong>Break line of sight.</strong> Alleys, climbing and vaulting on foot work well.',
+      '<strong>Leave the search zone</strong> marked on your map.',
+      '<strong>Change what they know.</strong> Swap your outfit and car, or split Jason and Lucia up.'],
+    more: 'The full wanted level and heat guide is in the Vault Pass, with the sources for every fact.'
+  },
+  {
+    id: 'money', subject: 'Two early ways to make money in GTA 6',
+    title: 'Low on cash early in the story?',
+    intro: 'Two methods that more than one released-game guide agrees on:',
+    points: ["<strong>Kenton's treasure dives</strong> in Key Lento. He buys the valuables you recover from wrecks, and it's low risk.",
+      '<strong>Stolen cars, from Chapter 2.</strong> Moses in Port Gellhorn buys them. Check the value in the WAiNK app first.'],
+    more: 'The early money guide in the Vault Pass covers the rest, including an easy stash of cash you can miss in Chapter 1.'
+  },
+  {
+    id: 'saves', subject: "GTA 6 missions can't be replayed. Save first.",
+    title: "You can't replay GTA 6 story missions",
+    intro: 'Once a story mission is done, the only way back is an older save.',
+    points: ['<strong>Save by hand</strong> at the start and end of each chapter: pause menu, Game, Save Game.',
+      "<strong>Take optional missions when they appear.</strong> Some are time-limited and disappear."],
+    more: 'The story structure guide in the Vault Pass lists mission counts for all five chapters and the Chapter 1 order, with no plot spoilers.'
+  },
+  {
+    id: 'inside', subject: "What's inside the Vault Pass",
+    title: "What you get with the Vault Pass",
+    intro: 'Everything on Vice Vault, unlocked:',
+    points: ['<strong>Four member guides:</strong> beginner essentials, early money, wanted level and heat, and story structure.',
+      '<strong>All 61 cheats</strong> with their unlock challenges.',
+      '<strong>The verified locations board</strong> and the Discord crew channel.',
+      '<strong>A say in what we cover next,</strong> and each new guide as it\'s published.'],
+    more: 'We check every fact against at least two released-game sources before publishing it.'
+  }
+];
+
+function weeklyOfferHTML(offer, unsubUrl) {
+  const utm = `utm_source=email&utm_medium=weekly&utm_campaign=offer-${offer.id}`;
+  return emailLayout(`
+  <h1 style="font-size:22px;margin:0 0 8px">${offer.title}</h1>
+  <p style="font-size:14px;color:#b9b6c8;line-height:1.6;margin:0 0 16px">${offer.intro}</p>
+  <div style="background:#0f0d1c;border:1px solid #26233a;border-radius:10px;padding:16px 18px;font-size:14px;color:#ede8df;line-height:1.7">
+    ${offer.points.map((t, i) => `<p style="margin:${i ? '12px' : '0'} 0 0">${t}</p>`).join('')}
+  </div>
+  <p style="font-size:14px;color:#b9b6c8;line-height:1.6;margin:16px 0">${offer.more}</p>
+  <p style="text-align:center;margin:22px 0"><a href="https://vicevault.live/signup?${utm}" style="${EMAIL_BTN}">Get the Vault Pass — ₹${VAULT_PASS_PRICE_INR}/month</a></p>
+  <p style="font-size:13px;color:#9a97ab;line-height:1.6;margin:0">Cards renew monthly until you cancel. UPI is paid month by month. <a href="https://vicevault.live/preorder?${utm}" style="color:#ff3d9a">See what's inside</a>.</p>`,
+    unsubUrl, "You're getting this weekly email because you asked for the Vice Vault cheat sheet.");
 }
 
 function premiumEmailHTML(tier, autoRenew) {
@@ -1989,7 +2100,7 @@ async function handleAdminStats(env, request) {
 async function allSignups(env) {
   const byEmail = new Map();
   for (const prefix of ['newsletter:', 'waitlist:']) {
-    const keys = (await listAll(env, prefix)).filter(k => k.name !== 'waitlist:count');
+    const keys = (await listAll(env, prefix)).filter(k => k.name !== 'waitlist:count' && k.name !== 'newsletter:count');
     for (const { key, value } of await getAllJSON(env, keys)) {
       if (!value) continue;
       const r = value._raw ? { email: value._raw } : value;
